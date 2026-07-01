@@ -1,9 +1,9 @@
 backend: isaac_sim
 usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz
-headless: true
+headless: false
 physics_dt: 0.005
 rendering_dt: 0.02
-gpu_id: 0
+gpu_id: 2
 controller_hz: 10.0
 warmup_steps: 5
 env_kind: outdoor
@@ -27,9 +27,9 @@ udp_gamepad_camera:
   tick_hz: 60.0
   print_every: 1.0
   start_pose:
-    x: -711.2
-    y: 473.5
-    z: 1.5
+    x: 0.0
+    y: 0.0
+    z: 0.5
     yaw_deg: 135.0
   controls:
     move_speed: 2.0
