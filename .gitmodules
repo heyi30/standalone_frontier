@@ -1,0 +1,3 @@
+[submodule "libs/standalone_frontier"]
+	path = libs/standalone_frontier
+	url = https://github.com/heyi30/standalone_frontier.git

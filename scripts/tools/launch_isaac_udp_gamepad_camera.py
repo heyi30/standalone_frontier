@@ -77,8 +77,9 @@ class RunningAverage:
 
 
 @dataclass
-class HeightLidarUpdate:
+class GroundProbeUpdate:
     distance_m: float | None
+    hit_path: str | None
     correction_m: float
     applied: bool
 
@@ -269,44 +270,35 @@ def _make_np_array(values: list[float]) -> Any:
     return np.array(values, dtype=np.float64)
 
 
-def create_ground_height_lidar(camera_prim_path: str, config: dict[str, Any]) -> Any:
-    from isaacsim.sensors.physx import RotatingLidarPhysX
-    from i2o2i_nav.sim.isaac.camera import euler_to_quat_wxyz
+def ground_probe_origin(pose: Any, mount_offset_m: float) -> list[float]:
+    pos, _ = pose.get_pos_rot()
+    return [float(pos[0]), float(pos[1]), float(pos[2]) - float(mount_offset_m)]
 
-    prim_name = str(config["prim_name"]).strip("/")
-    lidar = RotatingLidarPhysX(
-        prim_path=f"{camera_prim_path.rstrip('/')}/{prim_name}",
-        name=prim_name,
-        translation=_make_np_array([0.0, 0.0, -float(config["mount_offset_m"])]),
-        orientation=euler_to_quat_wxyz(0.0, 90.0, 0.0),
-        rotation_frequency=float(config["rotation_hz"]),
-        fov=(float(config["horizontal_fov_deg"]), float(config["vertical_fov_deg"])),
-        resolution=(float(config["horizontal_resolution_deg"]), float(config["vertical_resolution_deg"])),
-        valid_range=(float(config["min_range_m"]), float(config["max_range_m"])),
+
+def raycast_down_distance(origin: list[float], max_range_m: float, scene_query: Any | None = None) -> tuple[float | None, str | None]:
+    if scene_query is None:
+        import omni.physx
+
+        scene_query = omni.physx.get_physx_scene_query_interface()
+
+    hit = scene_query.raycast_closest(
+        (float(origin[0]), float(origin[1]), float(origin[2])),
+        (0.0, 0.0, -1.0),
+        float(max_range_m),
     )
-    lidar.initialize()
-    lidar.add_depth_data_to_frame()
-    if bool(config["draw"]):
-        lidar.enable_visualization(draw_points=True, draw_lines=True)
-    return lidar
+    if not hit.get("hit"):
+        return None, None
+    hit_path = hit.get("rigidBody") or hit.get("collision") or hit.get("path")
+    return float(hit["distance"]), str(hit_path) if hit_path else None
 
 
-def read_lidar_distance_m(lidar: Any, max_range_m: float) -> float | None:
-    import numpy as np
-
-    depth = lidar.get_current_frame().get("depth")
-    if depth is None:
-        return None
-
-    readings = np.asarray(depth, dtype=np.float64).reshape(-1)
-    valid = readings[np.isfinite(readings) & (readings > 0.0) & (readings <= float(max_range_m))]
-    if valid.size == 0:
-        return None
-    return float(valid.min())
-
-
-def update_camera_z_from_lidar(pose: Any, lidar: Any, config: dict[str, Any]) -> HeightLidarUpdate:
-    distance_m = read_lidar_distance_m(lidar, float(config["max_range_m"]))
+def update_camera_z_from_ground_probe(
+    pose: Any,
+    config: dict[str, Any],
+    scene_query: Any | None = None,
+) -> GroundProbeUpdate:
+    origin = ground_probe_origin(pose, float(config["mount_offset_m"]))
+    distance_m, hit_path = raycast_down_distance(origin, float(config["max_range_m"]), scene_query=scene_query)
     correction_m = compute_camera_z_correction(
         distance_m,
         mount_offset_m=float(config["mount_offset_m"]),
@@ -315,11 +307,21 @@ def update_camera_z_from_lidar(pose: Any, lidar: Any, config: dict[str, Any]) ->
         correction_ratio=float(config["correction_ratio"]),
     )
     if abs(correction_m) <= 1e-9:
-        return HeightLidarUpdate(distance_m=distance_m, correction_m=0.0, applied=False)
+        return GroundProbeUpdate(
+            distance_m=distance_m,
+            hit_path=hit_path,
+            correction_m=0.0,
+            applied=False,
+        )
 
     pos, _ = pose.get_pos_rot()
     pose.set_pos(pos[0], pos[1], pos[2] + correction_m)
-    return HeightLidarUpdate(distance_m=distance_m, correction_m=correction_m, applied=True)
+    return GroundProbeUpdate(
+        distance_m=distance_m,
+        hit_path=hit_path,
+        correction_m=correction_m,
+        applied=True,
+    )
 
 
 def _format_optional_m(value: float | None) -> str:
@@ -381,7 +383,7 @@ def run() -> int:
     viewer_config = sim_config["udp_gamepad_camera"]
     udp_config = viewer_config["udp"]
     control_config = viewer_config["controls"]
-    height_lidar_config = viewer_config["height_lidar"]
+    height_probe_config = viewer_config["height_probe"]
     start_pose_config = viewer_config["start_pose"]
     sim_camera_config = sim_config["camera"]
 
@@ -436,7 +438,6 @@ def run() -> int:
             headless=bool(sim_config["headless"]),
         )
         push_camera_pose(camera, pose)
-        ground_height_lidar = create_ground_height_lidar(str(viewer_config["camera_prim"]), height_lidar_config)
 
         for _ in range(max(0, int(sim_config["warmup_steps"]))):
             world.step(render=not bool(sim_config["headless"]))
@@ -492,8 +493,8 @@ def run() -> int:
             isaac_step_start = time.monotonic()
             world.step(render=not bool(sim_config["headless"]))
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
-            lidar_update = update_camera_z_from_lidar(pose, ground_height_lidar, height_lidar_config)
-            if lidar_update.applied:
+            ground_update = update_camera_z_from_ground_probe(pose, height_probe_config)
+            if ground_update.applied:
                 push_camera_pose(camera, pose)
 
             loop_timing.add(time.monotonic() - loop_start)
@@ -505,8 +506,9 @@ def run() -> int:
                     "[viewer] "
                     f"{status} peer={peer} mult={multiplier:.2f} "
                     f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f} "
-                    f"lidar_m={_format_optional_m(lidar_update.distance_m)} "
-                    f"z_corr_m={lidar_update.correction_m:.3f} "
+                    f"ground_m={_format_optional_m(ground_update.distance_m)} "
+                    f"ray_hit={ground_update.hit_path or '-'} "
+                    f"z_corr_m={ground_update.correction_m:.3f} "
                     f"avg_loop_ms={loop_timing.mean_ms:.2f} "
                     f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )
