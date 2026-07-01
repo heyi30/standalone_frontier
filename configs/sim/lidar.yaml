@@ -2,10 +2,10 @@ camera_bound_2d_lidar:
   # Master switch for callers that instantiate this module directly.
   enabled: true
 
-  # The LiDAR is created as a child prim of the camera.
+  # The LiDAR is created as a sibling prim and follows the camera world pose.
   prim_name: CameraBound2DLidar
 
-  # Local camera frame convention: +x front, +y left, +z up.
+  # Project body-frame convention: +x front, +y left, +z up.
   # A positive value means the LiDAR sits this far below the camera.
   mount_height_m: 0.5
 
@@ -27,6 +27,9 @@ camera_bound_2d_lidar:
 
   # PhysX debug draw in the Isaac Sim viewport.
   draw: true
+
+  # Use PhysX scene-query rays when RotatingLidarPhysX returns an empty frame.
+  raycast_fallback: true
 
 opencv_visualization:
   enabled: true

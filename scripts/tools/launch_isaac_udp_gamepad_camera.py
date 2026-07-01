@@ -368,6 +368,7 @@ def _format_lidar_raw_debug(scan: Any, max_values: int = 8) -> str:
         f"enabled={summary.get('enabled')} "
         f"time={float(summary.get('time') or 0.0):.6f} "
         f"step={int(summary.get('physics_step') or 0)} "
+        f"source={summary.get('source') or '-'} "
         f"rows={int(summary.get('num_rows') or 0)} "
         f"cols={int(summary.get('num_cols') or 0)} "
         f"ticked_cols={int(summary.get('num_cols_in_last_step') or 0)} "
@@ -592,7 +593,12 @@ def run() -> int:
                 wait_key_ms=lidar_viz_config.wait_key_ms,
             )
         if lidar.config.enabled:
-            lidar.create(str(viewer_config["camera_prim"]), world=world)
+            lidar.create(
+                str(viewer_config["camera_prim"]),
+                world=world,
+                camera_position=[pose.x, pose.y, pose.z],
+                camera_yaw_deg=pose.yaw,
+            )
             print(
                 "[viewer] PhysX 2D LiDAR enabled "
                 f"prim={lidar.prim_path} mount_z=-{lidar.config.mount_height_m:.3f}m "
@@ -604,12 +610,16 @@ def run() -> int:
             lidar = None
             lidar_viz_enabled = False
 
+        # RotatingLidarPhysX only produces populated range buffers on rendered steps.
+        render_step = (not bool(sim_config["headless"])) or lidar is not None
         world.reset()
         pose.set_pose(pose.x, pose.y, pose.z, pose.roll, pose.pitch, pose.yaw)
         push_camera_pose(camera, pose)
+        if lidar is not None:
+            lidar.set_camera_pose(pose)
 
         for _ in range(max(0, int(sim_config["warmup_steps"]))):
-            world.step(render=not bool(sim_config["headless"]))
+            world.step(render=render_step)
 
         print(f"[viewer] USD: {usd_path}")
         print("[viewer] Controls: left stick move/strafe, right stick X yaw, LB down, RB up")
@@ -658,9 +668,11 @@ def run() -> int:
             ):
                 apply_camera_action(pose, action)
                 push_camera_pose(camera, pose)
+                if lidar is not None:
+                    lidar.set_camera_pose(pose)
 
             isaac_step_start = time.monotonic()
-            world.step(render=not bool(sim_config["headless"]))
+            world.step(render=render_step)
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
             lidar_scan = lidar.get_lidar_data() if lidar is not None else None
             if lidar_scan is not None and lidar_viz_enabled and lidar_viewer is not None:
@@ -684,6 +696,8 @@ def run() -> int:
             ground_update = update_camera_z_from_ground_probe(pose, height_probe_config)
             if ground_update.applied:
                 push_camera_pose(camera, pose)
+                if lidar is not None:
+                    lidar.set_camera_pose(pose)
 
             loop_timing.add(time.monotonic() - loop_start)
             if float(viewer_config["print_every"]) > 0.0 and loop_start - last_print >= float(viewer_config["print_every"]):
@@ -700,6 +714,7 @@ def run() -> int:
                     f"lidar_depth={int(lidar_summary.get('depth_count') or 0)} "
                     f"lidar_azimuth={int(lidar_summary.get('azimuth_count') or 0)} "
                     f"lidar_ticked_cols={int(lidar_summary.get('num_cols_in_last_step') or 0)} "
+                    f"lidar_src={lidar_summary.get('source') or '-'} "
                     f"ground_m={_format_optional_m(ground_update.distance_m)} "
                     f"ray_hit={ground_update.hit_path or '-'} "
                     f"z_corr_m={ground_update.correction_m:.3f} "
