@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "i2o2i-nav"
+version = "0.1.0"
+description = "Indoor-Outdoor-Indoor transition-aware VLN agent system"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "I2O2I Team"},
+]
+keywords = ["vision-language-navigation", "robotics", "indoor-outdoor"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+]
+
+dependencies = [
+    "numpy>=1.24.0",
+    "pyyaml>=6.0",
+    "Pillow>=10.0.0",
+    "requests>=2.31.0",
+    "openai>=1.0.0",
+    "matplotlib>=3.7.0",
+    "pytest>=7.4.0",
+]
+
+[project.optional-dependencies]
+isaac = [
+    "habitat-sim>=0.2.3",
+    "habitat-lab>=0.2.3",
+]
+dev = [
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+    "mypy>=1.5.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

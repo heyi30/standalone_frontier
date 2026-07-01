@@ -86,8 +86,8 @@ I2O2I/
 │   ├── agent/
 │   │   └── kimi.yaml         # brain agent 配置示例（可换 provider）
 │   ├── sim/
-│   │   ├── camera.yaml       # UDP gamepad camera viewer 参数（含 sphere sweep 防穿模）
-│   │   ├── isaac_3dgs.yaml   # IsaacSim/3DGS 配置（占位）
+│   │   ├── camera.yaml       # UDP gamepad camera viewer 防穿模参数
+│   │   ├── isaac_3dgs.yaml   # IsaacSim/3DGS 与 UDP gamepad camera viewer 启动参数
 │   │   └── mock.yaml         # Mock 场景定义
 │   ├── skills/
 │   │   ├── socialnav.yaml    # SocialNav skill 默认参数
@@ -283,13 +283,12 @@ agent:
 
 ### 7. UDP Xbox 手柄相机 viewer
 
-`scripts/tools/launch_isaac_udp_gamepad_camera.sh` 启动 IsaacSim 并监听远程 Xbox 手柄 UDP JSON 包。相机移动复用 `i2o2i_nav.sim.isaac.camera.CameraAction` / `apply_camera_action()`，碰撞参数只从 `configs/sim/camera.yaml` 读取。
+`scripts/tools/launch_isaac_udp_gamepad_camera.sh` 启动 IsaacSim 并监听远程 Xbox 手柄 UDP JSON 包。相机移动复用 `i2o2i_nav.sim.isaac.camera.CameraAction` / `apply_camera_action()`。
+
+IsaacSim 的 `usd_path/headless/physics_dt/rendering_dt/gpu_id/warmup_steps` 以及 UDP 监听参数只从 `configs/sim/isaac_3dgs.yaml` 读取；相机 sphere sweep 防穿模参数只从 `configs/sim/camera.yaml` 读取。
 
 ```bash
-bash scripts/tools/launch_isaac_udp_gamepad_camera.sh \
-  --bind-host 0.0.0.0 \
-  --bind-port 40600 \
-  --client-host 192.168.1.118
+bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 ```
 
 默认启用半径 `0.025m` 的 PhysX sphere sweep，等价于直径 `0.05m` 的相机碰撞体，用于避免相机穿模。

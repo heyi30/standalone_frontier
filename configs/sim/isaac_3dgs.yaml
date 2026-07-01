@@ -1,0 +1,49 @@
+backend: isaac_sim
+usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz
+headless: true
+physics_dt: 0.005
+rendering_dt: 0.02
+gpu_id: 0
+controller_hz: 10.0
+warmup_steps: 5
+env_kind: outdoor
+camera:
+  front_yaw_deg: 0.0
+  pitch_deg: 0.0
+  height_m: 1.5
+  width: 640
+  height: 480
+  hfov_deg: 90
+  single_view: true
+udp_gamepad_camera:
+  udp:
+    bind_host: 0.0.0.0
+    bind_port: 40600
+    client_host: "192.168.1.118"
+    stale_timeout: 0.5
+    deadzone: 0.10
+    trigger_deadzone: 0.05
+  camera_prim: /World/XboxUdpCamera
+  tick_hz: 60.0
+  print_every: 1.0
+  start_pose:
+    x: -711.2
+    y: 473.5
+    z: 1.5
+    yaw_deg: 135.0
+  controls:
+    move_speed: 2.0
+    strafe_speed: 2.0
+    vertical_speed: 1.0
+    yaw_speed_deg: 120.0
+    lt_multiplier: 1.0
+    rt_multiplier: 1.0
+    sdl_left_y: true
+    invert_strafe: false
+    invert_yaw: false
+    lb_up: false
+# Region hints for the location-state estimator when no explicit regions are available.
+domain_hint: outdoor
+building_hint: unknown
+floor_hint: outdoor
+place_hint: sidewalk

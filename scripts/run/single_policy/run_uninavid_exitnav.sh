@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+ISAAC_PYTHON="${ISAAC_PYTHON:-/home/ps/sources/isaacsim_5.1.0/python.sh}"
+
+UNINAVID_PORT="${UNINAVID_PORT:-8020}"
+MAX_STEPS="${MAX_STEPS:-600}"
+OUT_DIR="${OUT_DIR:-${REPO_ROOT}/out/runs/uninavid_exitnav}"
+
+# Make sure UniNaVid service is reachable; caller is responsible for starting it.
+if ! curl -fsS --max-time 2 "http://127.0.0.1:${UNINAVID_PORT}/health" >/dev/null 2>&1; then
+  echo "[run] UniNaVid service not ready at http://127.0.0.1:${UNINAVID_PORT}/health" >&2
+  echo "[run] start it with: bash scripts/services/start_uninavid_server.sh" >&2
+  exit 1
+fi
+
+mkdir -p "${OUT_DIR}"
+
+# IsaacSim python.sh warns when a conda env is active.
+if command -v conda >/dev/null 2>&1 && [ -n "${CONDA_DEFAULT_ENV:-}" ]; then
+  source "$(conda info --base)/etc/profile.d/conda.sh"
+  conda deactivate
+fi
+
+# IsaacSim ships a real requests wheel inside omni.services.pip_archive; put it first
+# to avoid the empty namespace package under omni.pip.cloud/pip_prebundle.
+ISAAC_REQUESTS="/home/ps/sources/isaacsim_5.1.0/extscache/omni.services.pip_archive-0.16.0+107.0.3.lx64.cp311/pip_prebundle"
+export PYTHONPATH="${ISAAC_REQUESTS}:${REPO_ROOT}/src:${PYTHONPATH:-}"
+export PYTHONDONTWRITEBYTECODE=1
+
+exec "${ISAAC_PYTHON}" -u "${REPO_ROOT}/scripts/run/run_task.py" \
+  --task "${REPO_ROOT}/configs/tasks/single_policy/skill_uninavid_exitnav.yaml" \
+  --out-dir "${OUT_DIR}" \
+  --max-steps "${MAX_STEPS}"

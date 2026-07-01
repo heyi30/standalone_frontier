@@ -1,0 +1,59 @@
+episode_id: socialnav_route_following_test
+instruction: "Follow the outdoor route to the destination while avoiding pedestrians and obstacles."
+scene_id: test01
+sim:
+  backend: isaac_sim
+  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/test01.usd
+  headless: true
+  physics_dt: 0.005
+  rendering_dt: 0.02
+  gpu_id: 0
+  controller_hz: 10.0
+  warmup_steps: 5
+  env_kind: outdoor
+  camera:
+    front_yaw_deg: 0.0
+    pitch_deg: 0.0
+    height_m: 1.5
+    width: 640
+    height: 480
+    hfov_deg: 90
+    single_view: true
+  domain_hint: outdoor
+  building_hint: unknown
+  floor_hint: outdoor
+  place_hint: sidewalk
+
+start_pose:
+  x: -716.5
+  y: 480.0
+  z: 1.5
+  yaw: 1.22173  # 70 degrees in radians
+
+# AMap route file. Used to generate route subgoals for SocialNav.
+amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/trajectory/amap_route_001.json
+route_subgoal_reached_m: 3.0
+
+# Outdoor route-following goal.
+goal_xyz: [-608.483, 527.874, 1.5]
+success_distance_m: 5.0
+goal_threshold: 5.0
+
+target_building: destination
+
+skill:
+  name: socialnav
+  server_url: http://127.0.0.1:8000
+  timeout_sec: 60.0
+  step_scale: 1.0
+  amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/trajectory/amap_route_001.json
+  subgoal_reached_m: 3.0
+
+controller:
+  dt: 0.1
+  linear_speed: 2.0
+  angular_speed: 1.5
+  # Use the farthest predicted waypoint; it is more stable and points toward the goal.
+  waypoint_lookahead_index: 7
+  max_step_distance: 2.0
+  stop_distance: 0.1

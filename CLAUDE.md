@@ -51,8 +51,7 @@ bash scripts/run/single_policy/run_socialnav_route_following.sh
 bash scripts/run/single_policy/run_omninav_indoor_exit.sh
 
 # IsaacSim UDP Xbox gamepad camera viewer
-bash scripts/tools/launch_isaac_udp_gamepad_camera.sh \
-  --bind-host 0.0.0.0 --bind-port 40600 --client-host 192.168.1.118
+bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 
 # Brain agent with Kimi provider (requires API key)
 export KIMI_API_KEY=... KIMI_BASE_URL=... KIMI_MODEL=...
@@ -102,7 +101,9 @@ Everything is YAML-driven. Task configs (under `configs/tasks/`) define the full
 
 Mock mode (`--mock` flag) sets `sim.backend = "mock"` and uses `MockSkill` / `MockSimulator`, requiring no GPU, checkpoint, or external HTTP services.
 
-`configs/sim/camera.yaml` stores UDP gamepad camera viewer settings. The viewer enables PhysX sphere sweep collision by default through `udp_gamepad_camera.collision`, currently using radius `0.025m` and skin `0.005m`.
+`configs/sim/isaac_3dgs.yaml` stores IsaacSim scene/runtime settings and UDP gamepad camera viewer launch settings, including `usd_path`, GPU, dt, warmup, UDP bind host/port/client, start pose, and control speed parameters.
+
+`configs/sim/camera.yaml` stores UDP gamepad camera viewer collision settings. The viewer enables PhysX sphere sweep collision by default through `udp_gamepad_camera.collision`, currently using radius `0.025m` and skin `0.005m`.
 
 ## Key Data Contracts
 

@@ -1,0 +1,26 @@
+episode_id: mock_l3_i2o2i_full
+level: L3_I2O2I_FULL
+instruction: "Leave the building, walk outside to the target building, and find the front desk."
+scene_id: mock_l3_default
+start_pose:
+  x: 2.0
+  y: 2.0
+  yaw: 0.0
+goal_name: target_poi
+goal_threshold: 0.6
+target_xy: [18.0, 2.5]
+source_building: source_building
+target_building: target_building
+target_poi: front_desk
+final_indoor_goal: front_desk
+sim:
+  backend: mock
+  scene_id: mock_l3_default
+skill:
+  name: mock
+  mode: discrete
+  stop_distance: 0.6
+  max_steps: 100
+controller:
+  linear_speed: 0.5
+  angular_speed: 0.5

@@ -1,0 +1,135 @@
+controller:
+  linear_speed: 0.5
+  angular_speed: 0.5
+  max_linear_speed: 2.0
+  max_angular_speed: 1.5
+  control_dt_sec: 0.1
+  turn_sign: 1.0
+
+agent:
+  controller_hz: 10.0
+  forced_skill: null
+  image_quality_min_mean: 8.0
+  image_quality_min_std: 3.0
+  indoor_exit_instruction: Find the outdoor exit and go outside.
+  max_angular_speed_radps: 1.5
+  max_decisions: 20
+  max_episode_seconds: 10000.0
+  max_linear_speed_mps: 2.0
+  max_steps: 10000
+  omninav_recover_min_abs_angle_rad: 0.05
+  omninav_recover_turn_enabled: true
+  omninav_recover_waypoint_threshold_m: 0.08
+  outdoor_route_instruction: Follow the outdoor route to the destination.
+  route_fallback_lookahead_m: 2.0
+  route_fallback_min_speed_mps: 0.8
+  route_geometric_fallback: false
+  route_start_switch_distance_m: 4.0
+  skill_waypoint_success_distance_m: 0.02
+
+isaac_sim:
+  camera_rig:
+    height: 480
+    height_m: 1.5
+    single_view: false
+    width: 640
+  controller_hz: 10.0
+  gpu_id: 0
+  headless: true
+  physics_dt: 0.005
+  rendering_dt: 0.02
+  robot:
+    enabled: false
+  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/test01.usd
+  warmup_steps: 10
+
+mock:
+  controller_hz: 10.0
+  rgb_size:
+  - 480
+  - 640
+
+skills:
+  omninav:
+    base_url: http://127.0.0.1:8010
+    image_height: 480
+    image_width: 640
+    max_waypoint_norm_m: 1.0
+    timeout_s: 120
+    use_all_model_waypoints: true
+    use_recover_angle: false
+    waypoint_format: left_forward
+    waypoint_scale: 5.0
+    waypoint_source: action_head_first
+  socialnav:
+    base_url: http://127.0.0.1:8000
+    image_height: 480
+    image_width: 640
+    max_waypoint_norm_m: 2.0
+    step_scale: 1.0
+    stop_threshold: 0.5
+    timeout_s: 120
+    waypoint_format: forward_left
+    waypoint_scale: 1.0
+  uninavid:
+    base_url: http://127.0.0.1:8020
+    controller_hz: 10.0
+    forward_mps: 5.0
+    image_height: 224
+    image_width: 224
+    stop_threshold: 0.5
+    timeout_s: 180
+    turn_radps: 5.236
+    waypoint_format: action_tokens
+    waypoint_scale: 1.0
+
+vlm:
+  api_key_env: VLLM_API_KEY
+  base_url: http://127.0.0.1:8004/v1
+  model: qwen3-vl-2b
+  timeout_s: 120
+
+cognitive:
+  location_state_estimator:
+    backend: rule
+    llm:
+      provider: kimi
+      base_url_env: KIMI_BASE_URL
+      api_key_env: KIMI_API_KEY
+      model_env: KIMI_MODEL
+      timeout_sec: 20.0
+      max_retries: 1
+      temperature: 0.0
+      max_tokens: 1024
+      image_max_size: 640
+      send_front_image: true
+      send_metadata_region: true
+    fusion:
+      fallback_to_rule_on_error: true
+      prefer_sim_region_when_confident: true
+      min_llm_confidence: 0.45
+      contradiction_confidence_penalty: 0.25
+      unknown_when_conflict: true
+    rate_limit:
+      call_every_n_steps: 5
+      call_on_phase_boundary: true
+      call_on_low_confidence: true
+
+  task_decomposer:
+    backend: rule
+    llm:
+      provider: kimi
+      base_url_env: KIMI_BASE_URL
+      api_key_env: KIMI_API_KEY
+      model_env: KIMI_MODEL
+      timeout_sec: 30.0
+      max_retries: 2
+      temperature: 0.1
+      max_tokens: 2048
+      image_max_size: 640
+      send_front_image: false
+    validation:
+      allow_blocked_unknown_goal: true
+      fallback_to_rule_on_error: true
+      min_goal_confidence: 0.35
+      min_plan_confidence: 0.35

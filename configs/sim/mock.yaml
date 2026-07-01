@@ -1,0 +1,55 @@
+backend: mock
+dt: 0.5
+max_step_distance: 0.5
+scenes:
+  mock_l3_default:
+    name: mock_l3_default
+    start_pose:
+      x: 2.0
+      y: 2.0
+      yaw: 0.0
+    bounds:
+      x_min: -1
+      x_max: 21
+      y_min: -1
+      y_max: 11
+    regions:
+      - name: source_indoor
+        points: [[0, 0], [5, 0], [5, 5], [0, 5]]
+        domain: indoor
+        building: source_building
+        floor: "1F"
+        place: corridor
+        color: [200, 200, 220]
+      - name: source_exit_zone
+        points: [[5, 1.5], [6, 1.5], [6, 3.5], [5, 3.5]]
+        domain: transition
+        building: source_building
+        floor: "1F"
+        place: portal
+        color: [180, 180, 100]
+      - name: outdoor_path
+        points: [[6, 0], [20, 0], [20, 10], [6, 10]]
+        domain: outdoor
+        building: unknown
+        floor: outdoor
+        place: sidewalk
+        color: [100, 160, 100]
+      - name: target_entrance_zone
+        points: [[14, 1.5], [15, 1.5], [15, 3.5], [14, 3.5]]
+        domain: transition
+        building: target_building
+        floor: "1F"
+        place: portal
+        color: [180, 180, 100]
+      - name: target_indoor
+        points: [[15, 0], [20, 0], [20, 5], [15, 5]]
+        domain: indoor
+        building: target_building
+        floor: "1F"
+        place: lobby
+        color: [200, 200, 220]
+    goals:
+      source_exit: [5.5, 2.5]
+      target_entrance: [14.5, 2.5]
+      target_poi: [18.0, 2.5]

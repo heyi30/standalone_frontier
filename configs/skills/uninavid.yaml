@@ -1,0 +1,8 @@
+name: uninavid
+skill_type: uninavid
+server_url: "http://127.0.0.1:8020"
+timeout_sec: 30.0
+reset_on_episode: true
+temperature: 0.5
+extra:
+  instruction_template: "{instruction}"

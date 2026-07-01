@@ -1,0 +1,8 @@
+name: socialnav
+skill_type: socialnav
+server_url: "http://127.0.0.1:8000"
+timeout_sec: 30.0
+reset_on_episode: true
+step_scale: 0.3
+extra:
+  waypoint_len: 5

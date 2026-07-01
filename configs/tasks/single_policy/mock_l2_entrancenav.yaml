@@ -1,0 +1,24 @@
+episode_id: mock_l2_entrancenav
+level: L2_ENTRANCENAV
+instruction: "Approach the target building entrance from outside."
+scene_id: mock_l3_default
+start_pose:
+  x: 7.0
+  y: 2.5
+  yaw: 0.0
+goal_name: target_entrance
+goal_threshold: 0.6
+target_xy: [14.5, 2.5]
+target_building: target_building
+target_poi: ""
+sim:
+  backend: mock
+  scene_id: mock_l3_default
+skill:
+  name: mock
+  mode: waypoint
+  stop_distance: 0.6
+  max_steps: 100
+controller:
+  linear_speed: 0.5
+  angular_speed: 0.5

@@ -1,0 +1,4 @@
+out/
+.pytest_cache/
+assets/
+*.pyc

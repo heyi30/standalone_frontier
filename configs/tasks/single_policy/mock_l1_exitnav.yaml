@@ -1,0 +1,24 @@
+episode_id: mock_l1_exitnav
+level: L1_EXITNAV
+instruction: "Leave the source building through the exit."
+scene_id: mock_l3_default
+start_pose:
+  x: 2.0
+  y: 2.0
+  yaw: 0.0
+goal_name: source_exit
+goal_threshold: 0.6
+target_xy: [5.5, 2.5]
+target_building: ""
+target_poi: ""
+sim:
+  backend: mock
+  scene_id: mock_l3_default
+skill:
+  name: mock
+  mode: discrete
+  stop_distance: 0.6
+  max_steps: 100
+controller:
+  linear_speed: 0.5
+  angular_speed: 0.5

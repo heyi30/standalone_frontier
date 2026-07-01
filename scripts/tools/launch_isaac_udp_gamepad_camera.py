@@ -14,7 +14,6 @@ Controls:
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import socket
@@ -24,37 +23,24 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_PORT = 40600
-DEFAULT_CAMERA_PRIM = "/World/XboxUdpCamera"
-
 DEFAULT_FOCAL_LENGTH_MM = 18.14756
-DEFAULT_CAMERA_WIDTH = 640
-DEFAULT_CAMERA_HEIGHT = 480
+DEFAULT_SIM_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "sim" / "isaac_3dgs.yaml"
 DEFAULT_CAMERA_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "sim" / "camera.yaml"
 
 
-def _default_usd_path() -> Path:
-    script_path = Path(__file__).resolve()
-    candidates = [
-        # assets/scenes/tool/xbox_udp_camera_server.py
-        script_path.parents[1] / "test01" / "test01.usd",
-        # scripts/tools/launch_isaac_udp_gamepad_camera.py
-        script_path.parents[2] / "assets" / "scenes" / "test01" / "test01.usd",
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return candidates[0]
+def load_yaml(path: Path) -> dict[str, Any]:
+    import yaml
 
-
-DEFAULT_USD = _default_usd_path()
+    with path.open("r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
 
 
 def load_camera_config() -> dict[str, Any]:
-    import yaml
+    return load_yaml(DEFAULT_CAMERA_CONFIG)
 
-    with DEFAULT_CAMERA_CONFIG.open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+
+def load_sim_config() -> dict[str, Any]:
+    return load_yaml(DEFAULT_SIM_CONFIG)
 
 
 @dataclass
@@ -291,94 +277,35 @@ def push_camera_pose(camera: Any, pose: Any) -> None:
         camera.set_world_pose(position=position, orientation=orientation)
 
 
-def positive_float(value: str) -> float:
-    number = float(value)
-    if number <= 0.0:
-        raise argparse.ArgumentTypeError("must be > 0")
-    return number
+def run() -> int:
+    sim_config = load_sim_config()
+    viewer_config = sim_config["udp_gamepad_camera"]
+    udp_config = viewer_config["udp"]
+    control_config = viewer_config["controls"]
+    start_pose_config = viewer_config["start_pose"]
+    sim_camera_config = sim_config["camera"]
 
-
-def non_negative_float(value: str) -> float:
-    number = float(value)
-    if number < 0.0:
-        raise argparse.ArgumentTypeError("must be >= 0")
-    return number
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--usd-path", default=str(DEFAULT_USD), help="USD scene path")
-    parser.add_argument(
-        "--headless",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Run Isaac Sim headless. Use --no-headless to show the viewport.",
-    )
-    parser.add_argument("--gpu", type=int, default=2, help="Isaac Sim active GPU id")
-    parser.add_argument("--physics-dt", type=positive_float, default=0.005)
-    parser.add_argument("--rendering-dt", type=positive_float, default=0.02)
-    parser.add_argument("--tick-hz", type=positive_float, default=60.0, help="Input/control loop rate")
-    parser.add_argument("--warmup-steps", type=int, default=5)
-
-    parser.add_argument("--bind-host", default="0.0.0.0", help="UDP bind host")
-    parser.add_argument("--bind-port", type=int, default=DEFAULT_PORT, help="UDP bind port")
-    parser.add_argument("--client-host", default=None, help="Optional client IP allowlist")
-    parser.add_argument("--stale-timeout", type=positive_float, default=0.5, help="Seconds before stale input is zeroed")
-    parser.add_argument("--deadzone", type=non_negative_float, default=0.10, help="Stick deadzone")
-    parser.add_argument("--trigger-deadzone", type=non_negative_float, default=0.05, help="Trigger deadzone")
-
-    parser.add_argument("--camera-prim", default=DEFAULT_CAMERA_PRIM, help="Camera prim path to create/control")
-    parser.add_argument("--camera-width", type=int, default=DEFAULT_CAMERA_WIDTH)
-    parser.add_argument("--camera-height", type=int, default=DEFAULT_CAMERA_HEIGHT)
-    parser.add_argument("--hfov-deg", type=positive_float, default=90.0)
-
-    parser.add_argument("--start-x", type=float, default=-711.2)
-    parser.add_argument("--start-y", type=float, default=473.5)
-    parser.add_argument("--start-z", type=float, default=1.5)
-    parser.add_argument("--start-yaw-deg", type=float, default=135.0)
-    parser.add_argument("--pitch-deg", type=float, default=0.0)
-
-    parser.add_argument("--move-speed", type=positive_float, default=2.0, help="Forward/back speed in m/s")
-    parser.add_argument("--strafe-speed", type=positive_float, default=2.0, help="Left/right speed in m/s")
-    parser.add_argument("--vertical-speed", type=positive_float, default=1.0, help="Up/down speed in m/s")
-    parser.add_argument("--yaw-speed-deg", type=positive_float, default=120.0, help="Yaw speed in deg/s")
-    parser.add_argument("--lt-multiplier", type=positive_float, default=1.0, help="Full LT speed multiplier")
-    parser.add_argument("--rt-multiplier", type=positive_float, default=1.0, help="Full RT speed multiplier")
-    parser.add_argument(
-        "--sdl-left-y",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Treat ly=-1 as forward, matching pygame/SDL joystick Y.",
-    )
-    parser.add_argument("--invert-strafe", action="store_true", help="Flip left-stick X strafe direction")
-    parser.add_argument("--invert-yaw", action="store_true", help="Flip right-stick yaw direction")
-    parser.add_argument("--lb-up", action="store_true", help="Use LB for up and RB for down instead of RB up/LB down")
-    parser.add_argument("--print-every", type=non_negative_float, default=1.0, help="Status print interval; 0 disables")
-    return parser.parse_args()
-
-
-def run(args: argparse.Namespace) -> int:
-    usd_path = Path(args.usd_path).expanduser().resolve()
+    usd_path = Path(sim_config["usd_path"]).expanduser().resolve()
     if not usd_path.is_file():
         raise SystemExit(f"USD file not found: {usd_path}")
     camera_config = load_camera_config()
     collision_config = camera_config["udp_gamepad_camera"]["collision"]
 
     receiver = UdpGamepadReceiver(
-        bind_host=str(args.bind_host),
-        bind_port=int(args.bind_port),
-        client_host=args.client_host,
-        deadzone=float(args.deadzone),
-        trigger_deadzone=float(args.trigger_deadzone),
-        stale_timeout=float(args.stale_timeout),
+        bind_host=str(udp_config["bind_host"]),
+        bind_port=int(udp_config["bind_port"]),
+        client_host=udp_config["client_host"],
+        deadzone=float(udp_config["deadzone"]),
+        trigger_deadzone=float(udp_config["trigger_deadzone"]),
+        stale_timeout=float(udp_config["stale_timeout"]),
     )
-    print(f"[udp] Listening on {args.bind_host}:{args.bind_port}")
-    if args.client_host:
-        print(f"[udp] Accepting packets only from {args.client_host}")
+    print(f"[udp] Listening on {udp_config['bind_host']}:{udp_config['bind_port']}")
+    if udp_config["client_host"]:
+        print(f"[udp] Accepting packets only from {udp_config['client_host']}")
 
     sim_app = None
     try:
-        sim_app = _load_simulation_app(bool(args.headless), int(args.gpu))
+        sim_app = _load_simulation_app(bool(sim_config["headless"]), int(sim_config["gpu_id"]))
 
         from omni.isaac.core import World
         from omni.isaac.core.utils.stage import open_stage
@@ -387,34 +314,38 @@ def run(args: argparse.Namespace) -> int:
         open_stage(str(usd_path))
         world = World(
             stage_units_in_meters=1.0,
-            physics_dt=float(args.physics_dt),
-            rendering_dt=float(args.rendering_dt),
+            physics_dt=float(sim_config["physics_dt"]),
+            rendering_dt=float(sim_config["rendering_dt"]),
         )
         world.reset()
 
         pose = CameraPose(
-            [float(args.start_x), float(args.start_y), float(args.start_z)],
-            [0.0, float(args.pitch_deg), float(args.start_yaw_deg)],
+            [
+                float(start_pose_config["x"]),
+                float(start_pose_config["y"]),
+                float(start_pose_config["z"]),
+            ],
+            [0.0, float(sim_camera_config["pitch_deg"]), float(start_pose_config["yaw_deg"])],
         )
         camera = create_camera(
-            prim_path=str(args.camera_prim),
+            prim_path=str(viewer_config["camera_prim"]),
             pose=pose,
-            width=int(args.camera_width),
-            height=int(args.camera_height),
-            hfov_deg=float(args.hfov_deg),
-            headless=bool(args.headless),
+            width=int(sim_camera_config["width"]),
+            height=int(sim_camera_config["height"]),
+            hfov_deg=float(sim_camera_config["hfov_deg"]),
+            headless=bool(sim_config["headless"]),
         )
         push_camera_pose(camera, pose)
 
-        for _ in range(max(0, int(args.warmup_steps))):
-            world.step(render=not bool(args.headless))
+        for _ in range(max(0, int(sim_config["warmup_steps"]))):
+            world.step(render=not bool(sim_config["headless"]))
 
         print(f"[viewer] USD: {usd_path}")
         print("[viewer] Controls: left stick move/strafe, right stick X yaw, LB down, RB up")
-        if float(args.lt_multiplier) != 1.0 or float(args.rt_multiplier) != 1.0:
+        if float(control_config["lt_multiplier"]) != 1.0 or float(control_config["rt_multiplier"]) != 1.0:
             print("[viewer] LT/RT speed multipliers enabled")
 
-        target_dt = 1.0 / max(float(args.tick_hz), 1.0)
+        target_dt = 1.0 / max(float(viewer_config["tick_hz"]), 1.0)
         last_time = time.monotonic()
         last_print = 0.0
 
@@ -425,21 +356,25 @@ def run(args: argparse.Namespace) -> int:
 
             receiver.poll(loop_start)
             state = receiver.active_state(loop_start)
-            multiplier = _speed_multiplier(state, float(args.lt_multiplier), float(args.rt_multiplier))
+            multiplier = _speed_multiplier(
+                state,
+                float(control_config["lt_multiplier"]),
+                float(control_config["rt_multiplier"]),
+            )
 
-            forward_axis = -state.ly if bool(args.sdl_left_y) else state.ly
-            strafe_axis = -state.lx if bool(args.invert_strafe) else state.lx
-            if bool(args.lb_up):
+            forward_axis = -state.ly if bool(control_config["sdl_left_y"]) else state.ly
+            strafe_axis = -state.lx if bool(control_config["invert_strafe"]) else state.lx
+            if bool(control_config["lb_up"]):
                 vertical_axis = float(state.lb) - float(state.rb)
             else:
                 vertical_axis = float(state.rb) - float(state.lb)
-            yaw_axis = state.rx if bool(args.invert_yaw) else -state.rx
+            yaw_axis = state.rx if bool(control_config["invert_yaw"]) else -state.rx
 
             action = CameraAction(
-                forward=forward_axis * float(args.move_speed) * multiplier * dt,
-                strafe=strafe_axis * float(args.strafe_speed) * multiplier * dt,
-                vertical=vertical_axis * float(args.vertical_speed) * multiplier * dt,
-                yaw=yaw_axis * float(args.yaw_speed_deg) * multiplier * dt,
+                forward=forward_axis * float(control_config["move_speed"]) * multiplier * dt,
+                strafe=strafe_axis * float(control_config["strafe_speed"]) * multiplier * dt,
+                vertical=vertical_axis * float(control_config["vertical_speed"]) * multiplier * dt,
+                yaw=yaw_axis * float(control_config["yaw_speed_deg"]) * multiplier * dt,
                 enable_collision=bool(collision_config["enabled"]),
                 collision_radius=float(collision_config["radius_m"]),
                 collision_skin=float(collision_config["skin_m"]),
@@ -451,9 +386,9 @@ def run(args: argparse.Namespace) -> int:
                 apply_camera_action(pose, action)
                 push_camera_pose(camera, pose)
 
-            world.step(render=not bool(args.headless))
+            world.step(render=not bool(sim_config["headless"]))
 
-            if float(args.print_every) > 0.0 and loop_start - last_print >= float(args.print_every):
+            if float(viewer_config["print_every"]) > 0.0 and loop_start - last_print >= float(viewer_config["print_every"]):
                 status = "connected" if receiver.connected else "waiting"
                 peer = f"{receiver.peer[0]}:{receiver.peer[1]}" if receiver.peer else "-"
                 pos, rot = pose.get_pos_rot()
@@ -476,9 +411,8 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    args = parse_args()
     try:
-        return run(args)
+        return run()
     except KeyboardInterrupt:
         print("\nStopped")
         return 0

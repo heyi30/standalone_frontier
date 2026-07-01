@@ -1,0 +1,170 @@
+"""LLM-based location state estimator."""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Dict, List, Optional
+
+from i2o2i_nav.common.logging import get_logger
+from i2o2i_nav.common.types import BuildingState, DomainState, LocationState, Observation, WorkflowPhase
+from .base import LocationStateEstimatorProtocol
+from i2o2i_nav.llm.factory import create_llm_client
+from i2o2i_nav.llm.image_utils import encode_image_base64, redact_image_base64
+from i2o2i_nav.llm.json_utils import extract_json, validate_location_state_json
+
+
+_logger = get_logger("coordinator.location_state.llm")
+
+
+SYSTEM_PROMPT = """You are a location-state estimator for a vision-language navigation agent.
+Given the current front-facing camera image and optional metadata, estimate the agent's location state.
+
+Respond with a single JSON object matching this schema:
+{
+  "domain": "indoor" | "outdoor" | "unknown",
+  "building": "source" | "target" | "other" | "unknown",
+  "floor": "1F" | "2F" | "3F" | "4F" | "B1" | "unknown",
+  "place": "<short semantic place name, e.g. corridor, lobby, street, plaza, entrance>",
+  "near_entrance": true | false,
+  "near_exit": true | false,
+  "confidence": 0.0 - 1.0,
+  "evidence": "<one-sentence visual or metadata rationale>"
+}
+
+Only output the JSON object."""
+
+
+class LLMLocationStateEstimator(LocationStateEstimatorProtocol):
+    """Estimate location state using an LLM over front image and metadata."""
+
+    def __init__(self, config: Dict[str, Any]):
+        self.config = config
+        self.llm_config = dict(config.get("llm", {}))
+        self.client = create_llm_client(self.llm_config)
+        self.send_front_image = bool(config.get("send_front_image", True))
+        self.send_metadata_region = bool(config.get("send_metadata_region", True))
+        self.image_max_size = int(config.get("image_max_size", 640))
+        self.temperature = float(self.llm_config.get("temperature", 0.0))
+        self.max_tokens = int(self.llm_config.get("max_tokens", 1024))
+
+    def estimate(
+        self,
+        observation: Observation,
+        sim_region: Optional[Dict[str, Any]] = None,
+        current_phase: Optional[WorkflowPhase] = None,
+    ) -> LocationState:
+        region = sim_region or observation.metadata.get("region", {})
+        messages = self._build_messages(observation, region, current_phase)
+
+        start = time.time()
+        try:
+            raw_response = self.client.chat(
+                messages,
+                temperature=self.temperature,
+                json_mode=True,
+            )
+            latency_ms = (time.time() - start) * 1000.0
+            parsed = extract_json(raw_response)
+            validated = validate_location_state_json(parsed)
+        except Exception as exc:
+            _logger.warning(f"LLM location state failed: {exc}")
+            return self._fallback_state(observation, region, current_phase, error=str(exc))
+
+        return self._to_location_state(
+            validated,
+            observation,
+            region,
+            current_phase,
+            latency_ms=latency_ms,
+            raw_response=raw_response,
+        )
+
+    def _build_messages(
+        self,
+        observation: Observation,
+        region: Dict[str, Any],
+        current_phase: Optional[WorkflowPhase],
+    ) -> List[Dict[str, Any]]:
+        content: List[Dict[str, Any]] = [
+            {"type": "text", "text": self._build_prompt_text(region, current_phase)}
+        ]
+        if self.send_front_image and observation.rgb_front is not None:
+            image_uri = encode_image_base64(
+                observation.rgb_front,
+                max_size=self.image_max_size,
+            )
+            content.append({"type": "image_url", "image_url": {"url": image_uri}})
+
+        return [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ]
+
+    def _build_prompt_text(
+        self,
+        region: Dict[str, Any],
+        current_phase: Optional[WorkflowPhase],
+    ) -> str:
+        lines = [
+            "Estimate the agent location state.",
+            f"Current workflow phase: {current_phase.value if current_phase else 'unknown'}",
+        ]
+        if self.send_metadata_region and region:
+            lines.append(f"Simulator region metadata: {region}")
+        return "\n".join(lines)
+
+    def _to_location_state(
+        self,
+        validated: Dict[str, Any],
+        observation: Observation,
+        region: Dict[str, Any],
+        current_phase: Optional[WorkflowPhase],
+        latency_ms: float,
+        raw_response: str,
+    ) -> LocationState:
+        domain = validated["domain"]
+        building = validated["building"]
+        floor = validated["floor"]
+        place = validated["place"]
+
+        domain_state = DomainState(domain) if domain in [e.value for e in DomainState] else DomainState.UNKNOWN
+        building_state = BuildingState(building) if building in [e.value for e in BuildingState] else BuildingState.UNKNOWN
+
+        evidence = {
+            "pose": observation.pose.to_dict(),
+            "sim_region": region,
+            "source": "llm",
+            "llm_confidence": validated["confidence"],
+            "llm_evidence": validated["evidence"],
+            "latency_ms": latency_ms,
+            "model": self.llm_config.get("model", "unknown"),
+            "near_entrance": validated["near_entrance"],
+            "near_exit": validated["near_exit"],
+            "raw_response_preview": redact_image_base64(raw_response)[:500],
+        }
+
+        return LocationState(
+            domain_state=domain_state,
+            building_state=building_state,
+            floor_state=floor,
+            place_state=place,
+            workflow_phase=current_phase or WorkflowPhase.EXIT_NAV,
+            confidence=validated["confidence"],
+            evidence=evidence,
+        )
+
+    def _fallback_state(
+        self,
+        observation: Observation,
+        region: Dict[str, Any],
+        current_phase: Optional[WorkflowPhase],
+        error: str,
+    ) -> LocationState:
+        from .rule import RuleLocationStateEstimator
+
+        rule = RuleLocationStateEstimator({})
+        state = rule.estimate(observation, region, current_phase)
+        state.evidence["source"] = "llm_fallback_rule"
+        state.evidence["llm_error"] = error
+        state.confidence = max(0.1, state.confidence - 0.2)
+        return state

@@ -1,0 +1,37 @@
+episode_id: mock_exitnav_outdoorroute
+level: L3_I2O2I_FULL
+instruction: "Leave the source building and follow the outdoor route to the target building."
+scene_id: mock_l3_default
+start_pose:
+  x: 2.0
+  y: 2.0
+  yaw: 0.0
+goal_name: target_entrance
+goal_threshold: 0.6
+source_building: source_building
+target_building: target_building
+target_poi: ""
+final_indoor_goal: ""
+route:
+  - [6.5, 2.5]
+  - [10.0, 2.5]
+  - [14.5, 2.5]
+sim:
+  backend: mock
+  scene_id: mock_l3_default
+controller:
+  linear_speed: 0.5
+  angular_speed: 0.5
+workflows:
+  exit_nav:
+    instruction: "Find the exit and leave the building."
+    target_xy: [6.5, 2.5]
+  outdoor_route:
+    instruction: "Follow the outdoor route to the target building."
+coordinator:
+  skill_router:
+    workflow_plan:
+      - exit_nav
+      - outdoor_route
+    exit_nav_skill: mock
+    outdoor_route_skill: mock

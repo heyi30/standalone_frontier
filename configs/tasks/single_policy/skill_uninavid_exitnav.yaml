@@ -1,0 +1,55 @@
+episode_id: uninavid_exitnav_test
+instruction: "Find the outdoor exit and go outside."
+scene_id: test01
+sim:
+  backend: isaac_sim
+  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/test01.usd
+  headless: true
+  physics_dt: 0.005
+  rendering_dt: 0.02
+  gpu_id: 1
+  controller_hz: 10.0
+  warmup_steps: 5
+  env_kind: indoor
+  camera:
+    front_yaw_deg: 0.0
+    pitch_deg: 0.0
+    height_m: 1.5
+    width: 640
+    height: 480
+    hfov_deg: 90
+    single_view: true
+  domain_hint: indoor
+  building_hint: source_building
+  floor_hint: 1F
+  place_hint: corridor
+
+# Indoor starting pose for UniNaVid indoor exit smoke test.
+start_pose:
+  x: -711.2
+  y: 473.5
+  z: 1.2
+  yaw: 2.35619  # 135 degrees in radians
+
+goal_xyz: [-717.004, 480.969, 1.5]
+success_distance_m: 2.5
+
+target_xy: [-717.004, 480.969]
+goal_threshold: 2.5
+
+skill:
+  name: uninavid
+  server_url: http://127.0.0.1:8020
+  timeout_sec: 60.0
+  controller_hz: 10.0
+  forward_mps: 5.0
+  turn_radps: 5.236
+
+controller:
+  control_dt_sec: 0.1
+  linear_speed: 5.0
+  angular_speed: 5.236
+  max_linear_speed: 5.0
+  max_angular_speed: 5.236
+  max_step_distance: 0.5
+  stop_distance: 0.3
