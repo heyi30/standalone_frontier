@@ -35,7 +35,6 @@ class LidarConfig:
     vertical_fov_deg: float = 0.0
     vertical_resolution_deg: float = 1.0
     draw: bool = False
-    raycast_fallback: bool = True
 
     @property
     def horizontal_resolution_deg(self) -> float:
@@ -61,7 +60,6 @@ class LidarConfig:
             vertical_fov_deg=float(data.get("vertical_fov_deg", 0.0)),
             vertical_resolution_deg=float(data.get("vertical_resolution_deg", 1.0)),
             draw=bool(data.get("draw", False)),
-            raycast_fallback=bool(data.get("raycast_fallback", True)),
         )
         cfg.validate()
         return cfg
@@ -265,7 +263,6 @@ class CameraBoundPhysXLidar:
         self._prim_path: str | None = None
         self._accumulated_points: list[np.ndarray] = []
         self._world_position = np.array([0.0, 0.0, -float(self.config.mount_height_m)], dtype=np.float64)
-        self._camera_yaw_deg = 0.0
 
     @classmethod
     def from_config_file(
@@ -309,7 +306,6 @@ class CameraBoundPhysXLidar:
         position = _lidar_world_position(camera_position, self.config.mount_height_m)
         orientation = _lidar_world_orientation(camera_yaw_deg)
         self._world_position = np.array(position, copy=True)
-        self._camera_yaw_deg = float(camera_yaw_deg)
 
         sensor = RotatingLidarPhysX(
             prim_path=self._prim_path,
@@ -347,7 +343,6 @@ class CameraBoundPhysXLidar:
 
     def set_camera_world_pose(self, camera_position: Any, camera_yaw_deg: float) -> None:
         self._world_position = _lidar_world_position(camera_position, self.config.mount_height_m)
-        self._camera_yaw_deg = float(camera_yaw_deg)
         if self._lidar is None:
             return
         self._lidar.set_world_pose(
@@ -396,8 +391,6 @@ class CameraBoundPhysXLidar:
             source="physx_lidar",
             raw_frame=frame,
         )
-        if self.config.raycast_fallback and scan.summary()["range_count"] == 0:
-            scan = self._get_raycast_fallback_data(scan)
         if self.config.accumulate and scan.point_cloud is not None and scan.point_cloud.size:
             self._accumulated_points.append(np.array(scan.point_cloud, copy=True))
         return scan
@@ -412,39 +405,6 @@ class CameraBoundPhysXLidar:
 
     def clear_accumulated(self) -> None:
         self._accumulated_points.clear()
-
-    def _get_raycast_fallback_data(self, native_scan: LidarScan) -> LidarScan:
-        import omni.physx
-
-        scene_query = omni.physx.get_physx_scene_query_interface()
-        ranges, azimuth, point_cloud, intensity = _raycast_lidar_frame(
-            scene_query=scene_query,
-            origin=self._world_position,
-            yaw_deg=self._camera_yaw_deg,
-            density=int(self.config.density),
-            horizontal_fov_deg=float(self.config.horizontal_fov_deg),
-            min_range_m=float(self.config.min_range_m),
-            max_range_m=float(self.config.max_range_m),
-        )
-        return LidarScan(
-            enabled=True,
-            time=native_scan.time,
-            physics_step=native_scan.physics_step,
-            depth=ranges,
-            linear_depth=ranges,
-            azimuth=azimuth,
-            point_cloud=point_cloud,
-            intensity=intensity,
-            num_rows=1,
-            num_cols=int(self.config.density),
-            num_cols_in_last_step=int(self.config.density),
-            source="physx_scene_query",
-            raw_frame={
-                "time": native_scan.time,
-                "physics_step": native_scan.physics_step,
-                "source": "physx_scene_query",
-            },
-        )
 
 
 def _scan_xy_points(scan: LidarScan) -> np.ndarray:
@@ -505,43 +465,6 @@ def _lidar_world_orientation(camera_yaw_deg: float) -> np.ndarray:
     from i2o2i_nav.sim.isaac.camera import euler_to_quat_wxyz
 
     return euler_to_quat_wxyz(0.0, 0.0, float(camera_yaw_deg))
-
-
-def _raycast_lidar_frame(
-    scene_query: Any,
-    origin: np.ndarray,
-    yaw_deg: float,
-    density: int,
-    horizontal_fov_deg: float,
-    min_range_m: float,
-    max_range_m: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    count = max(1, int(density))
-    fov_rad = np.deg2rad(float(horizontal_fov_deg))
-    yaw_rad = np.deg2rad(float(yaw_deg))
-    azimuth = np.linspace(0.0, fov_rad, count, endpoint=False, dtype=np.float32)
-    ranges = np.zeros((count, 1), dtype=np.float32)
-    intensity = np.zeros((count, 1), dtype=np.float32)
-    points = np.zeros((count, 1, 3), dtype=np.float32)
-    origin_tuple = tuple(float(v) for v in np.asarray(origin, dtype=np.float64).reshape(-1)[:3])
-
-    for idx, angle in enumerate(azimuth):
-        world_angle = yaw_rad + float(angle)
-        direction = (float(np.cos(world_angle)), float(np.sin(world_angle)), 0.0)
-        hit = scene_query.raycast_closest(origin_tuple, direction, float(max_range_m))
-        distance = float(max_range_m)
-        hit_valid = bool(hit.get("hit"))
-        if hit_valid:
-            distance = float(hit.get("distance", max_range_m))
-        if distance < float(min_range_m) or distance > float(max_range_m):
-            distance = 0.0
-            hit_valid = False
-        ranges[idx, 0] = distance
-        intensity[idx, 0] = 1.0 if hit_valid else 0.0
-        points[idx, 0, 0] = distance * float(np.cos(angle))
-        points[idx, 0, 1] = distance * float(np.sin(angle))
-
-    return ranges, azimuth, points, intensity
 
 
 def _points_to_lidar_pixels(points_xy: np.ndarray, scale: float, center: int) -> np.ndarray:

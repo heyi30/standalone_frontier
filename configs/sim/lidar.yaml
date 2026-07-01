@@ -28,9 +28,6 @@ camera_bound_2d_lidar:
   # PhysX debug draw in the Isaac Sim viewport.
   draw: true
 
-  # Use PhysX scene-query rays when RotatingLidarPhysX returns an empty frame.
-  raycast_fallback: true
-
 opencv_visualization:
   enabled: true
   python_executable: python3
