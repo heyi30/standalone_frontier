@@ -76,6 +76,13 @@ class RunningAverage:
         return self.total_s * 1000.0 / float(self.count)
 
 
+@dataclass
+class HeightLidarUpdate:
+    distance_m: float | None
+    correction_m: float
+    applied: bool
+
+
 def _clamp(value: Any, low: float, high: float, default: float = 0.0) -> float:
     try:
         number = float(value)
@@ -271,7 +278,7 @@ def create_ground_height_lidar(camera_prim_path: str, config: dict[str, Any]) ->
         prim_path=f"{camera_prim_path.rstrip('/')}/{prim_name}",
         name=prim_name,
         translation=_make_np_array([0.0, 0.0, -float(config["mount_offset_m"])]),
-        orientation=euler_to_quat_wxyz(0.0, -90.0, 0.0),
+        orientation=euler_to_quat_wxyz(0.0, 90.0, 0.0),
         rotation_frequency=float(config["rotation_hz"]),
         fov=(float(config["horizontal_fov_deg"]), float(config["vertical_fov_deg"])),
         resolution=(float(config["horizontal_resolution_deg"]), float(config["vertical_resolution_deg"])),
@@ -298,7 +305,7 @@ def read_lidar_distance_m(lidar: Any, max_range_m: float) -> float | None:
     return float(valid.min())
 
 
-def update_camera_z_from_lidar(pose: Any, lidar: Any, config: dict[str, Any]) -> bool:
+def update_camera_z_from_lidar(pose: Any, lidar: Any, config: dict[str, Any]) -> HeightLidarUpdate:
     distance_m = read_lidar_distance_m(lidar, float(config["max_range_m"]))
     correction_m = compute_camera_z_correction(
         distance_m,
@@ -308,11 +315,17 @@ def update_camera_z_from_lidar(pose: Any, lidar: Any, config: dict[str, Any]) ->
         correction_ratio=float(config["correction_ratio"]),
     )
     if abs(correction_m) <= 1e-9:
-        return False
+        return HeightLidarUpdate(distance_m=distance_m, correction_m=0.0, applied=False)
 
     pos, _ = pose.get_pos_rot()
     pose.set_pos(pos[0], pos[1], pos[2] + correction_m)
-    return True
+    return HeightLidarUpdate(distance_m=distance_m, correction_m=correction_m, applied=True)
+
+
+def _format_optional_m(value: float | None) -> str:
+    if value is None:
+        return "nan"
+    return f"{value:.3f}"
 
 
 def create_camera(
@@ -479,7 +492,8 @@ def run() -> int:
             isaac_step_start = time.monotonic()
             world.step(render=not bool(sim_config["headless"]))
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
-            if update_camera_z_from_lidar(pose, ground_height_lidar, height_lidar_config):
+            lidar_update = update_camera_z_from_lidar(pose, ground_height_lidar, height_lidar_config)
+            if lidar_update.applied:
                 push_camera_pose(camera, pose)
 
             loop_timing.add(time.monotonic() - loop_start)
@@ -491,6 +505,8 @@ def run() -> int:
                     "[viewer] "
                     f"{status} peer={peer} mult={multiplier:.2f} "
                     f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f} "
+                    f"lidar_m={_format_optional_m(lidar_update.distance_m)} "
+                    f"z_corr_m={lidar_update.correction_m:.3f} "
                     f"avg_loop_ms={loop_timing.mean_ms:.2f} "
                     f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )

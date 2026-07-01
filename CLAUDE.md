@@ -101,7 +101,7 @@ Everything is YAML-driven. Task configs (under `configs/tasks/`) define the full
 
 Mock mode (`--mock` flag) sets `sim.backend = "mock"` and uses `MockSkill` / `MockSimulator`, requiring no GPU, checkpoint, or external HTTP services.
 
-`configs/sim/isaac_3dgs.yaml` stores IsaacSim scene/runtime settings and UDP gamepad camera viewer launch settings, including `usd_path`, GPU, dt, warmup, UDP bind host/port/client, start pose, control speed parameters, and `udp_gamepad_camera.height_lidar` height-hold settings. The viewer binds a downward single-line LiDAR `0.2m` below the camera and uses it to adjust only camera `z`, targeting `1.0m` above ground with a `0.05m` deadzone and `0.1` correction ratio.
+`configs/sim/isaac_3dgs.yaml` stores IsaacSim scene/runtime settings and UDP gamepad camera viewer launch settings, including `usd_path`, GPU, dt, warmup, UDP bind host/port/client, start pose, control speed parameters, and `udp_gamepad_camera.height_lidar` height-hold settings. The viewer uses `+x=front/+y=left/+z=up`, binds a downward single-line LiDAR `0.2m` below the camera, and uses it to adjust only camera `z`, targeting `1.0m` above ground with a `0.05m` deadzone and `0.1` correction ratio. The viewer status line includes `lidar_m`, `z_corr_m`, `avg_loop_ms`, and `avg_isaac_step_ms`.
 
 `configs/sim/camera.yaml` stores UDP gamepad camera viewer collision settings. The viewer enables PhysX sphere sweep collision by default through `udp_gamepad_camera.collision`, currently using radius `0.025m` and skin `0.005m`.
 
