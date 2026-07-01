@@ -250,7 +250,7 @@ def compute_camera_z_correction(
     return height_error_m * float(correction_ratio)
 
 
-def _load_simulation_app(headless: bool, gpu_id: int) -> Any:
+def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -> Any:
     try:
         from isaacsim import SimulationApp
     except ImportError:
@@ -261,7 +261,14 @@ def _load_simulation_app(headless: bool, gpu_id: int) -> Any:
                 "Isaac Sim Python is required. Run this with Isaac Sim's python.sh or python environment."
             ) from exc
 
-    return SimulationApp({"headless": headless, "multi_gpu": False, "active_gpu": gpu_id})
+    launch_config = {
+        "headless": headless,
+        "multi_gpu": False,
+        "active_gpu": gpu_id,
+        "width": int(width),
+        "height": int(height),
+    }
+    return SimulationApp(launch_config)
 
 
 def _make_np_array(values: list[float]) -> Any:
@@ -407,11 +414,17 @@ def run() -> int:
 
     sim_app = None
     try:
-        sim_app = _load_simulation_app(bool(sim_config["headless"]), int(sim_config["gpu_id"]))
+        sim_app = _load_simulation_app(
+            bool(sim_config["headless"]),
+            int(sim_config["gpu_id"]),
+            int(sim_camera_config["width"]),
+            int(sim_camera_config["height"]),
+        )
 
         from omni.isaac.core import World
         from omni.isaac.core.utils.stage import open_stage
         from i2o2i_nav.sim.isaac.camera import CameraAction, CameraPose, apply_camera_action
+        from i2o2i_nav.sim.isaac.lidar import CameraBoundRaycastLidar
 
         open_stage(str(usd_path))
         world = World(
@@ -419,7 +432,6 @@ def run() -> int:
             physics_dt=float(sim_config["physics_dt"]),
             rendering_dt=float(sim_config["rendering_dt"]),
         )
-        world.reset()
 
         pose = CameraPose(
             [
@@ -439,8 +451,26 @@ def run() -> int:
         )
         push_camera_pose(camera, pose)
 
+        lidar = CameraBoundRaycastLidar.from_config_file()
+        if lidar.config.enabled:
+            lidar.create(
+                str(viewer_config["camera_prim"]),
+                world=world,
+                camera_position=[pose.x, pose.y, pose.z],
+                camera_yaw_deg=pose.yaw,
+            )
+        else:
+            lidar = None
+
+        render_step = not bool(sim_config["headless"])
+        world.reset()
+        pose.set_pose(pose.x, pose.y, pose.z, pose.roll, pose.pitch, pose.yaw)
+        push_camera_pose(camera, pose)
+        if lidar is not None:
+            lidar.set_camera_pose(pose)
+
         for _ in range(max(0, int(sim_config["warmup_steps"]))):
-            world.step(render=not bool(sim_config["headless"]))
+            world.step(render=render_step)
 
         print(f"[viewer] USD: {usd_path}")
         print("[viewer] Controls: left stick move/strafe, right stick X yaw, LB down, RB up")
@@ -489,13 +519,18 @@ def run() -> int:
             ):
                 apply_camera_action(pose, action)
                 push_camera_pose(camera, pose)
+                if lidar is not None:
+                    lidar.set_camera_pose(pose)
 
             isaac_step_start = time.monotonic()
-            world.step(render=not bool(sim_config["headless"]))
+            world.step(render=render_step)
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
+
             ground_update = update_camera_z_from_ground_probe(pose, height_probe_config)
             if ground_update.applied:
                 push_camera_pose(camera, pose)
+                if lidar is not None:
+                    lidar.set_camera_pose(pose)
 
             loop_timing.add(time.monotonic() - loop_start)
             if float(viewer_config["print_every"]) > 0.0 and loop_start - last_print >= float(viewer_config["print_every"]):

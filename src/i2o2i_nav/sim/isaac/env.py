@@ -99,6 +99,7 @@ class IsaacSimEnv:
         self._cameras: Dict[str, Any] = {}  # ghost cameras: front/left/right
         self._pose_state = None  # isaac.camera.CameraPose
         self._robot = None  # isaac.robots.base.IsaacRobot
+        self._lidar = None  # isaac.lidar.CameraBoundRaycastLidar
 
     # ------------------------------------------------------------------
     # Public API
@@ -132,6 +133,8 @@ class IsaacSimEnv:
                 start_yaw_deg,
             )
             self._push_pose_to_camera()
+
+        self._ensure_lidar()
 
         for _ in range(self.config.warmup_steps):
             self._env.step()
@@ -189,6 +192,7 @@ class IsaacSimEnv:
             }
 
         pose, pose_metadata = self._read_pose()
+        lidar_metadata = self._read_lidar_summary()
         return Observation(
             rgb_front=rgb_front,
             pose=pose,
@@ -197,6 +201,7 @@ class IsaacSimEnv:
             metadata={
                 "simulator_kind": "isaac_sim",
                 "rgb_views": rgb_views,
+                "lidar": lidar_metadata,
                 **pose_metadata,
             },
         )
@@ -206,6 +211,9 @@ class IsaacSimEnv:
         return self.get_observation().pose
 
     def close(self) -> None:
+        if self._lidar is not None:
+            self._lidar.disable()
+            self._lidar = None
         if self._env is not None:
             self._env.close()
             self._env = None
@@ -213,6 +221,21 @@ class IsaacSimEnv:
     @property
     def controller_hz(self) -> float:
         return self.config.controller_hz
+
+    def get_lidar_data(self):
+        if self._lidar is None:
+            return None
+        return self._lidar.get_lidar_data()
+
+    def enable_lidar(self) -> None:
+        self.config.enable_lidar = True
+        self._ensure_lidar()
+        if self._lidar is not None:
+            self._lidar.enable()
+
+    def disable_lidar(self) -> None:
+        if self._lidar is not None:
+            self._lidar.disable()
 
     # ------------------------------------------------------------------
     # Lazy imports / wiring
@@ -276,6 +299,28 @@ class IsaacSimEnv:
         self._env.play()
         self._robot.initialize(self._env.world, self._env.app)
         self._env.add_physics_callback("i2o2i_robot_policy", self._robot.on_physics_step)
+
+    def _ensure_lidar(self) -> None:
+        if not self.config.enable_lidar or self._lidar is not None:
+            return
+        if self._camera is None or self._env is None:
+            return
+
+        from i2o2i_nav.sim.isaac.lidar import CameraBoundRaycastLidar
+
+        camera_path = self._camera_prim_path()
+        self._lidar = CameraBoundRaycastLidar.from_config_file()
+        camera_position = None
+        camera_yaw_deg = 0.0
+        if self._pose_state is not None:
+            camera_position, camera_rotation = self._pose_state.get_pos_rot()
+            camera_yaw_deg = float(camera_rotation[2])
+        self._lidar.create(
+            camera_path,
+            world=self._env.world,
+            camera_position=camera_position,
+            camera_yaw_deg=camera_yaw_deg,
+        )
 
     def _ensure_camera(self, start_pos, start_rot_rpy) -> None:
         """Lazy creation on first reset."""
@@ -362,6 +407,9 @@ class IsaacSimEnv:
         elif self._camera is not None:
             self._camera.set_world_pose(position=pos, orientation=_quat)
 
+        if self._lidar is not None:
+            self._lidar.set_camera_pose(self._pose_state)
+
     def _read_camera(self, camera) -> np.ndarray:
         rgba = camera.get_rgba() if camera is not None else None
         if rgba is None or rgba.size == 0:
@@ -391,3 +439,17 @@ class IsaacSimEnv:
                 "roll_rad": float(np.radians(rot_list[0])),
             },
         )
+
+    def _read_lidar_summary(self) -> Dict[str, Any]:
+        if self._lidar is None:
+            return {"enabled": False}
+        return self._lidar.get_lidar_data().summary()
+
+    def _camera_prim_path(self) -> str:
+        prim_path = getattr(self._camera, "prim_path", None)
+        if prim_path:
+            return str(prim_path)
+        prim = getattr(self._camera, "prim", None)
+        if prim is not None:
+            return str(prim.GetPath())
+        raise RuntimeError("Cannot resolve Isaac camera prim path for LiDAR mounting")

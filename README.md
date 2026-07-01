@@ -88,6 +88,7 @@ I2O2I/
 │   ├── sim/
 │   │   ├── camera.yaml       # UDP gamepad camera viewer 防穿模参数
 │   │   ├── isaac_3dgs.yaml   # IsaacSim/3DGS 与 UDP gamepad camera viewer 启动参数
+│   │   ├── lidar.yaml        # camera-bound PhysX 2D LiDAR 参数
 │   │   └── mock.yaml         # Mock 场景定义
 │   ├── skills/
 │   │   ├── socialnav.yaml    # SocialNav skill 默认参数
@@ -285,7 +286,7 @@ agent:
 
 `scripts/tools/launch_isaac_udp_gamepad_camera.sh` 启动 IsaacSim 并监听远程 Xbox 手柄 UDP JSON 包。相机移动复用 `i2o2i_nav.sim.isaac.camera.CameraAction` / `apply_camera_action()`。
 
-IsaacSim 的 `usd_path/headless/physics_dt/rendering_dt/gpu_id/warmup_steps` 以及 UDP 监听参数只从 `configs/sim/isaac_3dgs.yaml` 读取；相机 sphere sweep 防穿模参数只从 `configs/sim/camera.yaml` 读取。`udp_gamepad_camera.height_lidar` 按 `+x=front/+y=left/+z=up` 约定在相机下方 `0.2m` 绑定向下单线 LiDAR，并用 LiDAR 距离只修正相机 `z` 轴高度，默认目标离地 `1.0m`、死区 `0.05m`、每步修正比例 `0.1`。viewer 状态行会打印 `lidar_m`、`z_corr_m`、`avg_loop_ms` 和 `avg_isaac_step_ms`。
+IsaacSim 的 `usd_path/headless/physics_dt/rendering_dt/gpu_id/warmup_steps` 以及 UDP 监听参数只从 `configs/sim/isaac_3dgs.yaml` 读取；相机 sphere sweep 防穿模参数只从 `configs/sim/camera.yaml` 读取。`camera.width/height` 同时传给 Camera sensor 和 `SimulationApp` 的 `width/height/window_width/window_height`，用于约束 viewer 实际渲染分辨率。`udp_gamepad_camera.height_lidar` 按 `+x=front/+y=left/+z=up` 约定在相机下方 `0.2m` 绑定向下单线 LiDAR，并用 LiDAR 距离只修正相机 `z` 轴高度，默认目标离地 `1.0m`、死区 `0.05m`、每步修正比例 `0.1`。viewer 状态行会打印 `lidar_m`、`z_corr_m`、`avg_loop_ms` 和 `avg_isaac_step_ms`。
 
 ```bash
 bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
@@ -293,7 +294,15 @@ bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 
 默认启用半径 `0.025m` 的 PhysX sphere sweep，等价于直径 `0.05m` 的相机碰撞体，用于避免相机穿模。
 
-### 8. 单元测试
+### 8. IsaacSim PhysX 2D LiDAR
+
+`src/i2o2i_nav/sim/isaac/lidar.py` 提供 camera-bound PhysX 2D LiDAR 封装，基于 Isaac Sim 官方 `isaacsim.sensors.physx.RotatingLidarPhysX` 示例。配置从 `configs/sim/lidar.yaml` 读取，支持设置相机下方挂载高度、最近/最远距离、是否累积点云、水平射线密度、旋转频率和 OpenCV 可视化窗口。
+
+在 IsaacSim task config 中设置 `enable_lidar: true` 后，`IsaacSimEnv` 会把 LiDAR 作为 front camera 的子 prim 创建在相机局部坐标 `(0, 0, -mount_height_m)`，并在 observation metadata 中写入轻量 `lidar` summary。完整数据通过 `IsaacSimSimulator.get_lidar_data()`、`IsaacSimEnv.get_lidar_data()` 或 `CameraBoundPhysXLidar.get_lidar_data()` 获取，开关接口为 `enable_lidar()` / `disable_lidar()`。
+
+`scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 PhysX 2D LiDAR，并在主循环里渲染俯视扫描图；`+x/front` 显示为画面上方，`+y/left` 显示为画面左侧。OpenCV 窗口由普通 `python3` 子进程显示，避免 Isaac Sim 自带 headless OpenCV 缺少 `imshow` 后端。OpenCV 窗口按 `q` 或 `Esc` 会退出 viewer。
+
+### 9. 单元测试
 
 ```bash
 python -m pytest -q
