@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import socket
 import subprocess
 import time
@@ -388,6 +389,18 @@ def push_camera_pose(camera: Any, pose: Any) -> None:
         camera.set_world_pose(position=position, orientation=orientation)
 
 
+def _opencv_viewer_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for name in (
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "PYTHONEXECUTABLE",
+    ):
+        env.pop(name, None)
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    return env
+
+
 class LidarOpenCVViewerProcess:
     """Send rendered LiDAR images to a plain Python OpenCV display process."""
 
@@ -417,6 +430,7 @@ class LidarOpenCVViewerProcess:
                 str(self.wait_key_ms),
             ],
             stdin=subprocess.PIPE,
+            env=_opencv_viewer_env(),
         )
 
     def send(self, image: Any) -> bool:
