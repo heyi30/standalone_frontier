@@ -17,15 +17,19 @@ from __future__ import annotations
 import json
 import math
 import socket
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_FOCAL_LENGTH_MM = 18.14756
-DEFAULT_SIM_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "sim" / "isaac_3dgs.yaml"
-DEFAULT_CAMERA_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "sim" / "camera.yaml"
+DEFAULT_SIM_CONFIG = REPO_ROOT / "configs" / "sim" / "isaac_3dgs.yaml"
+DEFAULT_CAMERA_CONFIG = REPO_ROOT / "configs" / "sim" / "camera.yaml"
+DEFAULT_FRONTIER_PYTHON = REPO_ROOT / "libs" / "standalone_frontier" / "python"
+DEFAULT_FRONTIER_OUTPUT = REPO_ROOT / "out" / "frontier_grid.ppm"
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -82,6 +86,14 @@ class GroundProbeUpdate:
     hit_path: str | None
     correction_m: float
     applied: bool
+
+
+@dataclass
+class FrontierRuntime:
+    mapper: Any
+    output_path: Path
+    reset_each_update: bool
+    image_scale: int
 
 
 def _clamp(value: Any, low: float, high: float, default: float = 0.0) -> float:
@@ -337,6 +349,113 @@ def _format_optional_m(value: float | None) -> str:
     return f"{value:.3f}"
 
 
+def _resolve_output_path(value: Any) -> Path:
+    if value is None:
+        return DEFAULT_FRONTIER_OUTPUT
+    path = Path(str(value)).expanduser()
+    if path.is_absolute():
+        return path
+    return REPO_ROOT / path
+
+
+def create_frontier_runtime(config: dict[str, Any] | None) -> FrontierRuntime | None:
+    config = dict(config or {})
+    if not bool(config.get("enabled", False)):
+        return None
+
+    frontier_python = str(DEFAULT_FRONTIER_PYTHON)
+    if frontier_python not in sys.path:
+        sys.path.insert(0, frontier_python)
+
+    from omninav_frontier import FrontierMap
+
+    try:
+        mapper = FrontierMap(
+            width=int(config.get("width", 1024)),
+            height=int(config.get("height", 1024)),
+            meters_per_pixel=float(config.get("meters_per_pixel", 0.1)),
+            origin_x=float(config.get("origin_x", 0.0)),
+            origin_y=float(config.get("origin_y", 0.0)),
+            robot_radius_m=float(config.get("robot_radius_m", 0.25)),
+            obstacle_radius_m=float(config.get("obstacle_radius_m", 0.15)),
+            lidar_y_positive_is_left=bool(config.get("lidar_y_positive_is_left", True)),
+            min_frontier_distance_m=float(config.get("min_frontier_distance_m", 0.5)),
+            max_frontier_distance_m=float(config.get("max_frontier_distance_m", 20.0)),
+            min_boundary_length_px=int(config.get("min_boundary_length_px", 20)),
+            lib_path=config.get("lib_path"),
+        )
+    except FileNotFoundError as exc:
+        raise SystemExit(
+            "Frontier is enabled but libomninav_frontier.so was not found. "
+            f"Build it first with: {REPO_ROOT / 'libs' / 'standalone_frontier' / 'scripts' / 'build.sh'}"
+        ) from exc
+    return FrontierRuntime(
+        mapper=mapper,
+        output_path=_resolve_output_path(config.get("output_path")),
+        reset_each_update=bool(config.get("reset_each_update", False)),
+        image_scale=max(1, int(config.get("image_scale", 1))),
+    )
+
+
+def update_frontier_from_scan(frontier: FrontierRuntime, scan: Any, pose: Any, lidar_config: Any) -> Any | None:
+    ranges = getattr(scan, "ranges", None)
+    if not getattr(scan, "enabled", False) or ranges is None:
+        return None
+
+    import numpy as np
+
+    ranges_array = np.asarray(ranges, dtype=np.float64).reshape(-1)
+    if ranges_array.size == 0:
+        return None
+
+    range_min = float(lidar_config.min_range_m)
+    range_max = float(lidar_config.max_range_m)
+    update_ranges = np.where(ranges_array >= range_min, ranges_array, np.inf)
+    angle_increment = math.radians(float(lidar_config.horizontal_fov_deg)) / float(ranges_array.size)
+    return frontier.mapper.update(
+        ranges=update_ranges,
+        angle_min=0.0,
+        angle_increment=angle_increment,
+        range_min=range_min,
+        range_max=range_max,
+        odom=(float(pose.x), float(pose.y), float(pose.z), math.radians(float(pose.yaw))),
+        reset=frontier.reset_each_update,
+    )
+
+
+def save_frontier_grid_ppm(result: Any, output_path: Path, scale: int = 1) -> None:
+    import numpy as np
+
+    grid = np.asarray(result.grid_map, dtype=np.uint8)
+    palette = np.array(
+        [
+            [45, 45, 45],
+            [235, 235, 235],
+            [20, 20, 20],
+        ],
+        dtype=np.uint8,
+    )
+    image = palette[np.clip(grid, 0, 2)]
+
+    height, width = grid.shape
+    for frontier in result.frontiers:
+        midpoint = frontier.get("midpoint_rc")
+        if not midpoint or len(midpoint) != 2:
+            continue
+        row = int(round(float(midpoint[0])))
+        col = int(round(float(midpoint[1])))
+        if 0 <= row < height and 0 <= col < width:
+            image[max(0, row - 2) : min(height, row + 3), max(0, col - 2) : min(width, col + 3)] = [255, 0, 0]
+
+    if scale > 1:
+        image = np.repeat(np.repeat(image, scale, axis=0), scale, axis=1)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("wb") as f:
+        f.write(f"P6\n{image.shape[1]} {image.shape[0]}\n255\n".encode("ascii"))
+        f.write(image.tobytes())
+
+
 def create_camera(
     prim_path: str,
     pose: Any,
@@ -391,6 +510,7 @@ def run() -> int:
     udp_config = viewer_config["udp"]
     control_config = viewer_config["controls"]
     height_probe_config = viewer_config["height_probe"]
+    frontier_config = viewer_config.get("frontier", {})
     start_pose_config = viewer_config["start_pose"]
     sim_camera_config = sim_config["camera"]
 
@@ -399,6 +519,7 @@ def run() -> int:
         raise SystemExit(f"USD file not found: {usd_path}")
     camera_config = load_camera_config()
     collision_config = camera_config["udp_gamepad_camera"]["collision"]
+    frontier = create_frontier_runtime(frontier_config)
 
     receiver = UdpGamepadReceiver(
         bind_host=str(udp_config["bind_host"]),
@@ -476,12 +597,15 @@ def run() -> int:
         print("[viewer] Controls: left stick move/strafe, right stick X yaw, LB down, RB up")
         if float(control_config["lt_multiplier"]) != 1.0 or float(control_config["rt_multiplier"]) != 1.0:
             print("[viewer] LT/RT speed multipliers enabled")
+        if frontier is not None:
+            print(f"[frontier] enabled output={frontier.output_path}")
 
         target_dt = 1.0 / max(float(viewer_config["tick_hz"]), 1.0)
         last_time = time.monotonic()
         last_print = 0.0
         loop_timing = RunningAverage()
         isaac_step_timing = RunningAverage()
+        frontier_result = None
 
         while sim_app.is_running() and not receiver.quit_requested:
             loop_start = time.monotonic()
@@ -532,6 +656,9 @@ def run() -> int:
                 if lidar is not None:
                     lidar.set_camera_pose(pose)
 
+            if frontier is not None and lidar is not None:
+                frontier_result = update_frontier_from_scan(frontier, lidar.get_lidar_data(), pose, lidar.config)
+
             loop_timing.add(time.monotonic() - loop_start)
             if float(viewer_config["print_every"]) > 0.0 and loop_start - last_print >= float(viewer_config["print_every"]):
                 status = "connected" if receiver.connected else "waiting"
@@ -547,6 +674,12 @@ def run() -> int:
                     f"avg_loop_ms={loop_timing.mean_ms:.2f} "
                     f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )
+                if frontier is not None and frontier_result is not None:
+                    save_frontier_grid_ppm(frontier_result, frontier.output_path, frontier.image_scale)
+                    print(
+                        f"[frontier] grid={frontier.output_path} "
+                        f"frontiers={json.dumps(frontier_result.frontiers, ensure_ascii=False)}"
+                    )
                 last_print = loop_start
 
             sleep_s = target_dt - (time.monotonic() - loop_start)
@@ -554,6 +687,8 @@ def run() -> int:
                 time.sleep(sleep_s)
     finally:
         receiver.close()
+        if frontier is not None:
+            frontier.mapper.close()
         if sim_app is not None:
             sim_app.close()
 

@@ -30,6 +30,17 @@ udp_gamepad_camera:
     deadzone_m: 0.05
     correction_ratio: 0.1
     max_range_m: 10.0
+  frontier:
+    enabled: true
+    width: 1024
+    height: 1024
+    meters_per_pixel: 0.1
+    min_frontier_distance_m: 0.5
+    max_frontier_distance_m: 20.0
+    min_boundary_length_px: 20
+    reset_each_update: false
+    output_path: out/frontier_grid.ppm
+    image_scale: 1
   tick_hz: 60.0
   print_every: 1.0
   start_pose:
