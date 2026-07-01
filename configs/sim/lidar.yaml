@@ -2,7 +2,7 @@ camera_bound_2d_lidar:
   # Master switch for callers that instantiate this module directly.
   enabled: true
 
-  # Raycast LiDAR label used in logs; no PhysX LiDAR USD prim is created.
+  # Raycast LiDAR label; no PhysX LiDAR USD prim is created.
   prim_name: CameraBound2DLidar
 
   # Project body-frame convention: +x front, +y left, +z up.
@@ -22,18 +22,3 @@ camera_bound_2d_lidar:
 
   # 2D planar scan: one horizontal sweep around the vertical axis.
   horizontal_fov_deg: 360.0
-  vertical_fov_deg: 1.0
-  vertical_resolution_deg: 1.0
-
-  # Reserved for sensor debug draw; raycast LiDAR does not use PhysX LiDAR debug draw.
-  draw: true
-
-opencv_visualization:
-  enabled: true
-  python_executable: python3
-  window_name: CameraBound2DLidar
-  image_size_px: 640
-  range_m: 30.0
-  draw_rays: true
-  point_radius_px: 2
-  wait_key_ms: 1

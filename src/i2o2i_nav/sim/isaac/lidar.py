@@ -7,7 +7,7 @@ deferred until ``create()``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -16,7 +16,6 @@ import yaml
 
 DEFAULT_LIDAR_CONFIG = Path(__file__).resolve().parents[4] / "configs" / "sim" / "lidar.yaml"
 DEFAULT_CONFIG_SECTION = "camera_bound_2d_lidar"
-DEFAULT_VISUALIZATION_SECTION = "opencv_visualization"
 
 
 @dataclass(frozen=True)
@@ -32,17 +31,6 @@ class LidarConfig:
     density: int = 720
     frequency_hz: float = 10.0
     horizontal_fov_deg: float = 360.0
-    vertical_fov_deg: float = 0.0
-    vertical_resolution_deg: float = 1.0
-    draw: bool = False
-
-    @property
-    def horizontal_resolution_deg(self) -> float:
-        return float(self.horizontal_fov_deg) / float(self.density)
-
-    @property
-    def local_translation(self) -> np.ndarray:
-        return np.array([0.0, 0.0, -float(self.mount_height_m)], dtype=np.float64)
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any] | None) -> "LidarConfig":
@@ -57,9 +45,6 @@ class LidarConfig:
             density=int(data.get("density", 720)),
             frequency_hz=float(data.get("frequency_hz", 10.0)),
             horizontal_fov_deg=float(data.get("horizontal_fov_deg", 360.0)),
-            vertical_fov_deg=float(data.get("vertical_fov_deg", 0.0)),
-            vertical_resolution_deg=float(data.get("vertical_resolution_deg", 1.0)),
-            draw=bool(data.get("draw", False)),
         )
         cfg.validate()
         return cfg
@@ -79,8 +64,6 @@ class LidarConfig:
             raise ValueError("lidar frequency_hz must be > 0")
         if self.horizontal_fov_deg <= 0.0:
             raise ValueError("lidar horizontal_fov_deg must be > 0")
-        if self.vertical_resolution_deg <= 0.0:
-            raise ValueError("lidar vertical_resolution_deg must be > 0")
 
 
 @dataclass
@@ -99,7 +82,6 @@ class LidarScan:
     num_cols: int = 0
     num_cols_in_last_step: int = 0
     source: str = "raycast"
-    raw_frame: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def ranges(self) -> np.ndarray | None:
@@ -125,56 +107,11 @@ class LidarScan:
             "azimuth_count": _array_count(self.azimuth),
             "point_count": _point_count(self.point_cloud),
             "intensity_count": _array_count(self.intensity),
-            "raw_keys": tuple(str(key) for key in self.raw_frame.keys()),
             "range_count": int(valid.size),
             "range_min_m": float(valid.min()) if valid.size else None,
             "range_max_m": float(valid.max()) if valid.size else None,
             "range_mean_m": float(valid.mean()) if valid.size else None,
         }
-
-
-@dataclass(frozen=True)
-class LidarVisualizationConfig:
-    """OpenCV visualization settings for a 2D LiDAR scan."""
-
-    enabled: bool = True
-    python_executable: str = "python3"
-    window_name: str = "CameraBound2DLidar"
-    image_size_px: int = 640
-    range_m: float = 30.0
-    draw_rays: bool = True
-    point_radius_px: int = 2
-    wait_key_ms: int = 1
-
-    @classmethod
-    def from_mapping(cls, data: Mapping[str, Any] | None) -> "LidarVisualizationConfig":
-        data = dict(data or {})
-        cfg = cls(
-            enabled=bool(data.get("enabled", True)),
-            python_executable=str(data.get("python_executable", "python3")),
-            window_name=str(data.get("window_name", "CameraBound2DLidar")),
-            image_size_px=int(data.get("image_size_px", 640)),
-            range_m=float(data.get("range_m", 30.0)),
-            draw_rays=bool(data.get("draw_rays", True)),
-            point_radius_px=int(data.get("point_radius_px", 2)),
-            wait_key_ms=int(data.get("wait_key_ms", 1)),
-        )
-        cfg.validate()
-        return cfg
-
-    def validate(self) -> None:
-        if not self.python_executable.strip():
-            raise ValueError("lidar visualization python_executable must not be empty")
-        if not self.window_name.strip():
-            raise ValueError("lidar visualization window_name must not be empty")
-        if self.image_size_px <= 0:
-            raise ValueError("lidar visualization image_size_px must be > 0")
-        if self.range_m <= 0.0:
-            raise ValueError("lidar visualization range_m must be > 0")
-        if self.point_radius_px <= 0:
-            raise ValueError("lidar visualization point_radius_px must be > 0")
-        if self.wait_key_ms < 1:
-            raise ValueError("lidar visualization wait_key_ms must be >= 1")
 
 
 def load_lidar_config(
@@ -189,68 +126,6 @@ def load_lidar_config(
     if section and isinstance(data, Mapping) and section in data:
         data = data[section]
     return LidarConfig.from_mapping(data if isinstance(data, Mapping) else {})
-
-
-def load_lidar_visualization_config(
-    config_path: str | Path = DEFAULT_LIDAR_CONFIG,
-    section: str = DEFAULT_VISUALIZATION_SECTION,
-) -> LidarVisualizationConfig:
-    """Load OpenCV LiDAR visualization config from YAML."""
-
-    path = Path(config_path).expanduser()
-    with path.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    if section and isinstance(data, Mapping) and section in data:
-        data = data[section]
-    return LidarVisualizationConfig.from_mapping(data if isinstance(data, Mapping) else {})
-
-
-def render_lidar_scan_opencv(
-    scan: LidarScan,
-    config: LidarVisualizationConfig | None = None,
-    max_range_m: float | None = None,
-) -> np.ndarray:
-    """Render a top-down 2D LiDAR scan image with OpenCV drawing APIs.
-
-    The image frame follows the project convention: +x/front is up on screen,
-    +y/left is left on screen, and the sensor is at image center.
-    """
-
-    import cv2
-
-    cfg = config or LidarVisualizationConfig()
-    size = int(cfg.image_size_px)
-    center = size // 2
-    range_m = float(max_range_m or cfg.range_m)
-    scale = (size * 0.45) / max(range_m, 1e-6)
-
-    image = np.full((size, size, 3), (18, 20, 22), dtype=np.uint8)
-    _draw_lidar_grid(image, range_m=range_m, scale=scale, center=center)
-
-    points_xy = _scan_xy_points(scan)
-    valid_points = _filter_scan_points(points_xy, max_range_m=range_m)
-    if valid_points.size:
-        pixels = _points_to_lidar_pixels(valid_points, scale=scale, center=center)
-        if cfg.draw_rays:
-            for pixel in pixels:
-                cv2.line(image, (center, center), tuple(pixel), (56, 60, 66), 1, cv2.LINE_AA)
-        for pixel in pixels:
-            cv2.circle(image, tuple(pixel), int(cfg.point_radius_px), (0, 220, 255), -1, cv2.LINE_AA)
-
-    cv2.circle(image, (center, center), 5, (255, 255, 255), -1, cv2.LINE_AA)
-    cv2.arrowedLine(image, (center, center), (center, max(8, center - 64)), (70, 230, 90), 2, cv2.LINE_AA)
-    cv2.arrowedLine(image, (center, center), (max(8, center - 64), center), (80, 180, 255), 2, cv2.LINE_AA)
-    cv2.putText(image, "+x front", (center + 8, max(18, center - 68)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (70, 230, 90), 1)
-    cv2.putText(image, "+y left", (max(8, center - 118), center - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (80, 180, 255), 1)
-
-    summary = scan.summary()
-    text = (
-        f"enabled={summary['enabled']} pts={valid_points.shape[0]} "
-        f"min={_fmt_m(summary['range_min_m'])} mean={_fmt_m(summary['range_mean_m'])} "
-        f"max={_fmt_m(summary['range_max_m'])}"
-    )
-    cv2.putText(image, text, (12, size - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
-    return image
 
 
 class CameraBoundRaycastLidar:
@@ -294,7 +169,7 @@ class CameraBoundRaycastLidar:
         """Create the raycast LiDAR bound to ``camera_prim_path``.
 
         The raycast LiDAR does not create a USD sensor prim.  ``prim_path`` is
-        kept as a stable label for logging while rays are cast from the tracked
+        kept as a stable identifier while rays are cast from the tracked
         world pose below the camera.  The scan frame follows the project body
         convention: +x front, +y left, +z up.
         """
@@ -340,7 +215,7 @@ class CameraBoundRaycastLidar:
             return LidarScan(enabled=False)
 
         self._scan_step += 1
-        ranges, azimuth, point_cloud, intensity, hit_count = _raycast_lidar_frame(
+        ranges, azimuth, point_cloud, intensity = _raycast_lidar_frame(
             scene_query=self._scene_query,
             origin=self._world_position,
             yaw_deg=self._camera_yaw_deg,
@@ -359,19 +234,6 @@ class CameraBoundRaycastLidar:
         if physics_step is None:
             physics_step = self._scan_step
 
-        frame = {
-            "time": time_s,
-            "physics_step": physics_step,
-            "source": "raycast",
-            "depth": ranges,
-            "linear_depth": ranges,
-            "azimuth": azimuth,
-            "point_cloud": point_cloud,
-            "intensity": intensity,
-            "hit_count": hit_count,
-            "origin": np.array(self._world_position, copy=True),
-            "yaw_deg": float(self._camera_yaw_deg),
-        }
         scan = LidarScan(
             enabled=True,
             time=float(time_s),
@@ -385,7 +247,6 @@ class CameraBoundRaycastLidar:
             num_cols=int(self.config.density),
             num_cols_in_last_step=int(self.config.density),
             source="raycast",
-            raw_frame=frame,
         )
         if self.config.accumulate and scan.point_cloud is not None and scan.point_cloud.size:
             self._accumulated_points.append(np.array(scan.point_cloud, copy=True))
@@ -401,53 +262,6 @@ class CameraBoundRaycastLidar:
 
     def clear_accumulated(self) -> None:
         self._accumulated_points.clear()
-
-
-CameraBoundPhysXLidar = CameraBoundRaycastLidar
-
-
-def _scan_xy_points(scan: LidarScan) -> np.ndarray:
-    if scan.point_cloud is not None:
-        points = np.asarray(scan.point_cloud, dtype=np.float32)
-        if points.size == 0:
-            return np.empty((0, 2), dtype=np.float32)
-        if points.ndim == 1:
-            if points.size < 3:
-                return np.empty((0, 2), dtype=np.float32)
-            points = points[: points.size - (points.size % 3)].reshape(-1, 3)
-        else:
-            points = points.reshape(-1, points.shape[-1])
-        if points.shape[1] < 2:
-            return np.empty((0, 2), dtype=np.float32)
-        return points[:, :2]
-
-    ranges = scan.ranges
-    azimuth = scan.azimuth
-    if ranges is None or azimuth is None:
-        return np.empty((0, 2), dtype=np.float32)
-
-    range_values = np.asarray(ranges, dtype=np.float32).reshape(-1)
-    azimuth_values = np.asarray(azimuth, dtype=np.float32).reshape(-1)
-    count = min(range_values.size, azimuth_values.size)
-    if count == 0:
-        return np.empty((0, 2), dtype=np.float32)
-
-    range_values = range_values[:count]
-    azimuth_values = azimuth_values[:count]
-    x = range_values * np.cos(azimuth_values)
-    y = range_values * np.sin(azimuth_values)
-    return np.stack((x, y), axis=1)
-
-
-def _filter_scan_points(points_xy: np.ndarray, max_range_m: float) -> np.ndarray:
-    points = np.asarray(points_xy, dtype=np.float32)
-    if points.size == 0:
-        return np.empty((0, 2), dtype=np.float32)
-    points = points.reshape(-1, 2)
-    distances = np.linalg.norm(points, axis=1)
-    valid = np.isfinite(points).all(axis=1) & np.isfinite(distances) & (distances > 0.0) & (distances <= max_range_m)
-    return points[valid]
-
 
 def _lidar_world_position(camera_position: Any | None, mount_height_m: float) -> np.ndarray:
     if camera_position is None:
@@ -468,7 +282,7 @@ def _raycast_lidar_frame(
     horizontal_fov_deg: float,
     min_range_m: float,
     max_range_m: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     if scene_query is None:
         import omni.physx
 
@@ -484,7 +298,6 @@ def _raycast_lidar_frame(
     origin_tuple = tuple(float(v) for v in np.asarray(origin, dtype=np.float64).reshape(-1)[:3])
     min_range = float(min_range_m)
     max_range = float(max_range_m)
-    hit_count = 0
 
     for idx, angle in enumerate(azimuth):
         world_angle = yaw_rad + float(angle)
@@ -501,9 +314,8 @@ def _raycast_lidar_frame(
         intensity[idx, 0] = 1.0
         points[idx, 0, 0] = distance * float(np.cos(angle))
         points[idx, 0, 1] = distance * float(np.sin(angle))
-        hit_count += 1
 
-    return ranges, azimuth, points, intensity, hit_count
+    return ranges, azimuth, points, intensity
 
 
 def _safe_world_float(world: Any, names: tuple[str, ...]) -> float | None:
@@ -532,40 +344,6 @@ def _safe_world_attr(world: Any, name: str) -> Any | None:
         return attr() if callable(attr) else attr
     except Exception:
         return None
-
-
-def _points_to_lidar_pixels(points_xy: np.ndarray, scale: float, center: int) -> np.ndarray:
-    pixels = np.empty((points_xy.shape[0], 2), dtype=np.int32)
-    pixels[:, 0] = np.rint(float(center) - points_xy[:, 1] * float(scale)).astype(np.int32)
-    pixels[:, 1] = np.rint(float(center) - points_xy[:, 0] * float(scale)).astype(np.int32)
-    return pixels
-
-
-def _draw_lidar_grid(image: np.ndarray, range_m: float, scale: float, center: int) -> None:
-    import cv2
-
-    size = image.shape[0]
-    for frac in (0.25, 0.5, 0.75, 1.0):
-        radius_px = int(round(range_m * frac * scale))
-        cv2.circle(image, (center, center), radius_px, (58, 64, 70), 1, cv2.LINE_AA)
-        label = f"{range_m * frac:.1f}m"
-        cv2.putText(
-            image,
-            label,
-            (center + radius_px + 4, center - 4),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.36,
-            (110, 118, 126),
-            1,
-        )
-    cv2.line(image, (center, 0), (center, size - 1), (42, 46, 52), 1, cv2.LINE_AA)
-    cv2.line(image, (0, center), (size - 1, center), (42, 46, 52), 1, cv2.LINE_AA)
-
-
-def _fmt_m(value: Any) -> str:
-    if value is None:
-        return "nan"
-    return f"{float(value):.2f}m"
 
 
 def _array_count(value: np.ndarray | None) -> int:

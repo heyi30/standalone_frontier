@@ -16,9 +16,7 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import socket
-import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -341,47 +339,6 @@ def _format_optional_m(value: float | None) -> str:
     return f"{value:.3f}"
 
 
-def _format_lidar_array_raw(name: str, value: Any, max_values: int = 8) -> str:
-    if value is None:
-        return f"{name}=None"
-
-    import numpy as np
-
-    arr = np.asarray(value)
-    flat = arr.reshape(-1)
-    values: list[str] = []
-    for item in flat[:max(0, int(max_values))]:
-        scalar = item.item() if hasattr(item, "item") else item
-        if isinstance(scalar, float):
-            values.append(f"{scalar:.6g}")
-        else:
-            values.append(str(scalar))
-    suffix = ",..." if flat.size > max_values else ""
-    return f"{name}=shape={arr.shape} dtype={arr.dtype} values=[{','.join(values)}{suffix}]"
-
-
-def _format_lidar_raw_debug(scan: Any, max_values: int = 8) -> str:
-    summary = scan.summary()
-    raw_keys = ",".join(summary.get("raw_keys", ()))
-    parts = [
-        "[viewer] LiDAR raw "
-        f"enabled={summary.get('enabled')} "
-        f"time={float(summary.get('time') or 0.0):.6f} "
-        f"step={int(summary.get('physics_step') or 0)} "
-        f"source={summary.get('source') or '-'} "
-        f"rows={int(summary.get('num_rows') or 0)} "
-        f"cols={int(summary.get('num_cols') or 0)} "
-        f"ticked_cols={int(summary.get('num_cols_in_last_step') or 0)} "
-        f"raw_keys=[{raw_keys}]",
-        _format_lidar_array_raw("depth", scan.depth, max_values=max_values),
-        _format_lidar_array_raw("linear_depth", scan.linear_depth, max_values=max_values),
-        _format_lidar_array_raw("azimuth", scan.azimuth, max_values=max_values),
-        _format_lidar_array_raw("point_cloud", scan.point_cloud, max_values=max_values),
-        _format_lidar_array_raw("intensity", scan.intensity, max_values=max_values),
-    ]
-    return " ".join(parts)
-
-
 def create_camera(
     prim_path: str,
     pose: Any,
@@ -430,86 +387,6 @@ def push_camera_pose(camera: Any, pose: Any) -> None:
         camera.set_world_pose(position=position, orientation=orientation)
 
 
-def _opencv_viewer_env() -> dict[str, str]:
-    env = os.environ.copy()
-    for name in (
-        "PYTHONHOME",
-        "PYTHONPATH",
-        "PYTHONEXECUTABLE",
-    ):
-        env.pop(name, None)
-    env.setdefault("PYTHONUNBUFFERED", "1")
-    return env
-
-
-class LidarOpenCVViewerProcess:
-    """Send rendered LiDAR images to a plain Python OpenCV display process."""
-
-    def __init__(self, python_executable: str, window_name: str, image_size_px: int, wait_key_ms: int) -> None:
-        self.python_executable = python_executable
-        self.window_name = window_name
-        self.image_size_px = int(image_size_px)
-        self.wait_key_ms = int(wait_key_ms)
-        self.process: subprocess.Popen[bytes] | None = None
-        self.closed_by_user = False
-
-    def start(self) -> None:
-        if self.process is not None:
-            return
-        script_path = Path(__file__).resolve().with_name("opencv_lidar_viewer.py")
-        self.process = subprocess.Popen(
-            [
-                self.python_executable,
-                str(script_path),
-                "--width",
-                str(self.image_size_px),
-                "--height",
-                str(self.image_size_px),
-                "--window-name",
-                self.window_name,
-                "--wait-ms",
-                str(self.wait_key_ms),
-            ],
-            stdin=subprocess.PIPE,
-            env=_opencv_viewer_env(),
-        )
-
-    def send(self, image: Any) -> bool:
-        self.start()
-        if self.process is None:
-            return False
-        return_code = self.process.poll()
-        if return_code is not None:
-            self.closed_by_user = return_code == 0
-            return False
-        if self.process.stdin is None:
-            return False
-        try:
-            self.process.stdin.write(image.tobytes(order="C"))
-            self.process.stdin.flush()
-        except (BrokenPipeError, OSError):
-            return_code = self.process.poll()
-            self.closed_by_user = return_code == 0
-            return False
-        return True
-
-    def close(self) -> None:
-        if self.process is None:
-            return
-        if self.process.stdin is not None:
-            try:
-                self.process.stdin.close()
-            except OSError:
-                pass
-        if self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=2.0)
-
-
 def run() -> int:
     sim_config = load_sim_config()
     viewer_config = sim_config["udp_gamepad_camera"]
@@ -538,8 +415,6 @@ def run() -> int:
         print(f"[udp] Accepting packets only from {udp_config['client_host']}")
 
     sim_app = None
-    lidar_viewer: LidarOpenCVViewerProcess | None = None
-    lidar_viz_enabled = False
     try:
         sim_app = _load_simulation_app(
             bool(sim_config["headless"]),
@@ -551,11 +426,7 @@ def run() -> int:
         from omni.isaac.core import World
         from omni.isaac.core.utils.stage import open_stage
         from i2o2i_nav.sim.isaac.camera import CameraAction, CameraPose, apply_camera_action
-        from i2o2i_nav.sim.isaac.lidar import (
-            CameraBoundRaycastLidar,
-            load_lidar_visualization_config,
-            render_lidar_scan_opencv,
-        )
+        from i2o2i_nav.sim.isaac.lidar import CameraBoundRaycastLidar
 
         open_stage(str(usd_path))
         world = World(
@@ -583,15 +454,6 @@ def run() -> int:
         push_camera_pose(camera, pose)
 
         lidar = CameraBoundRaycastLidar.from_config_file()
-        lidar_viz_config = load_lidar_visualization_config()
-        lidar_viz_enabled = bool(lidar_viz_config.enabled)
-        if lidar_viz_enabled:
-            lidar_viewer = LidarOpenCVViewerProcess(
-                python_executable=lidar_viz_config.python_executable,
-                window_name=lidar_viz_config.window_name,
-                image_size_px=lidar_viz_config.image_size_px,
-                wait_key_ms=lidar_viz_config.wait_key_ms,
-            )
         if lidar.config.enabled:
             lidar.create(
                 str(viewer_config["camera_prim"]),
@@ -599,16 +461,8 @@ def run() -> int:
                 camera_position=[pose.x, pose.y, pose.z],
                 camera_yaw_deg=pose.yaw,
             )
-            print(
-                "[viewer] Raycast 2D LiDAR enabled "
-                f"label={lidar.prim_path} mount_z=-{lidar.config.mount_height_m:.3f}m "
-                f"range=[{lidar.config.min_range_m:.3f},{lidar.config.max_range_m:.3f}]m "
-                f"density={lidar.config.density} freq={lidar.config.frequency_hz:.3f}Hz "
-                f"opencv_viz={lidar_viz_enabled}"
-            )
         else:
             lidar = None
-            lidar_viz_enabled = False
 
         render_step = not bool(sim_config["headless"])
         world.reset()
@@ -673,24 +527,6 @@ def run() -> int:
             isaac_step_start = time.monotonic()
             world.step(render=render_step)
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
-            lidar_scan = lidar.get_lidar_data() if lidar is not None else None
-            if lidar_scan is not None and lidar_viz_enabled and lidar_viewer is not None:
-                try:
-                    lidar_image = render_lidar_scan_opencv(
-                        lidar_scan,
-                        config=lidar_viz_config,
-                        max_range_m=lidar.config.max_range_m,
-                    )
-                    sent = lidar_viewer.send(lidar_image)
-                except Exception as exc:
-                    lidar_viz_enabled = False
-                    print(f"[viewer] OpenCV LiDAR visualization disabled: {exc}")
-                else:
-                    if not sent:
-                        lidar_viz_enabled = False
-                        print("[viewer] OpenCV LiDAR visualization process stopped")
-                    if lidar_viewer.closed_by_user:
-                        receiver.quit_requested = True
 
             ground_update = update_camera_z_from_ground_probe(pose, height_probe_config)
             if ground_update.applied:
@@ -703,33 +539,22 @@ def run() -> int:
                 status = "connected" if receiver.connected else "waiting"
                 peer = f"{receiver.peer[0]}:{receiver.peer[1]}" if receiver.peer else "-"
                 pos, rot = pose.get_pos_rot()
-                lidar_summary = lidar_scan.summary() if lidar_scan is not None else {}
                 print(
                     "[viewer] "
                     f"{status} peer={peer} mult={multiplier:.2f} "
                     f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f} "
-                    f"lidar_ranges={int(lidar_summary.get('range_count') or 0)} "
-                    f"lidar_points={int(lidar_summary.get('point_count') or 0)} "
-                    f"lidar_depth={int(lidar_summary.get('depth_count') or 0)} "
-                    f"lidar_azimuth={int(lidar_summary.get('azimuth_count') or 0)} "
-                    f"lidar_ticked_cols={int(lidar_summary.get('num_cols_in_last_step') or 0)} "
-                    f"lidar_src={lidar_summary.get('source') or '-'} "
                     f"ground_m={_format_optional_m(ground_update.distance_m)} "
                     f"ray_hit={ground_update.hit_path or '-'} "
                     f"z_corr_m={ground_update.correction_m:.3f} "
                     f"avg_loop_ms={loop_timing.mean_ms:.2f} "
                     f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )
-                if lidar_scan is not None:
-                    print(_format_lidar_raw_debug(lidar_scan))
                 last_print = loop_start
 
             sleep_s = target_dt - (time.monotonic() - loop_start)
             if sleep_s > 0.0:
                 time.sleep(sleep_s)
     finally:
-        if lidar_viewer is not None:
-            lidar_viewer.close()
         receiver.close()
         if sim_app is not None:
             sim_app.close()

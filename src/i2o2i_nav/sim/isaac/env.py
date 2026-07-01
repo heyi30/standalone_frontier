@@ -321,14 +321,6 @@ class IsaacSimEnv:
             camera_position=camera_position,
             camera_yaw_deg=camera_yaw_deg,
         )
-        logger.info(
-            "Camera-bound raycast 2D LiDAR enabled: "
-            f"label={self._lidar.prim_path}, "
-            f"mount_z=-{self._lidar.config.mount_height_m:.3f}m, "
-            f"range=[{self._lidar.config.min_range_m:.3f}, {self._lidar.config.max_range_m:.3f}]m, "
-            f"density={self._lidar.config.density}, "
-            f"frequency={self._lidar.config.frequency_hz:.3f}Hz"
-        )
 
     def _ensure_camera(self, start_pos, start_rot_rpy) -> None:
         """Lazy creation on first reset."""
