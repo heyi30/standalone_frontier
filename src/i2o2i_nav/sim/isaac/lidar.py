@@ -116,6 +116,12 @@ class LidarScan:
             "physics_step": self.physics_step,
             "num_rows": self.num_rows,
             "num_cols": self.num_cols,
+            "depth_count": _array_count(self.depth),
+            "linear_depth_count": _array_count(self.linear_depth),
+            "azimuth_count": _array_count(self.azimuth),
+            "point_count": _point_count(self.point_cloud),
+            "intensity_count": _array_count(self.intensity),
+            "raw_keys": tuple(str(key) for key in self.raw_frame.keys()),
             "range_count": int(valid.size),
             "range_min_m": float(valid.min()) if valid.size else None,
             "range_max_m": float(valid.max()) if valid.size else None,
@@ -444,6 +450,23 @@ def _fmt_m(value: Any) -> str:
     if value is None:
         return "nan"
     return f"{float(value):.2f}m"
+
+
+def _array_count(value: np.ndarray | None) -> int:
+    if value is None:
+        return 0
+    return int(np.asarray(value).size)
+
+
+def _point_count(value: np.ndarray | None) -> int:
+    if value is None:
+        return 0
+    points = np.asarray(value)
+    if points.size == 0:
+        return 0
+    if points.ndim == 1:
+        return int(points.size // 3)
+    return int(points.reshape(-1, points.shape[-1]).shape[0])
 
 
 def _to_numpy(value: Any) -> np.ndarray | None:

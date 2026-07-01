@@ -341,6 +341,45 @@ def _format_optional_m(value: float | None) -> str:
     return f"{value:.3f}"
 
 
+def _format_lidar_array_raw(name: str, value: Any, max_values: int = 8) -> str:
+    if value is None:
+        return f"{name}=None"
+
+    import numpy as np
+
+    arr = np.asarray(value)
+    flat = arr.reshape(-1)
+    values: list[str] = []
+    for item in flat[:max(0, int(max_values))]:
+        scalar = item.item() if hasattr(item, "item") else item
+        if isinstance(scalar, float):
+            values.append(f"{scalar:.6g}")
+        else:
+            values.append(str(scalar))
+    suffix = ",..." if flat.size > max_values else ""
+    return f"{name}=shape={arr.shape} dtype={arr.dtype} values=[{','.join(values)}{suffix}]"
+
+
+def _format_lidar_raw_debug(scan: Any, max_values: int = 8) -> str:
+    summary = scan.summary()
+    raw_keys = ",".join(summary.get("raw_keys", ()))
+    parts = [
+        "[viewer] LiDAR raw "
+        f"enabled={summary.get('enabled')} "
+        f"time={float(summary.get('time') or 0.0):.6f} "
+        f"step={int(summary.get('physics_step') or 0)} "
+        f"rows={int(summary.get('num_rows') or 0)} "
+        f"cols={int(summary.get('num_cols') or 0)} "
+        f"raw_keys=[{raw_keys}]",
+        _format_lidar_array_raw("depth", scan.depth, max_values=max_values),
+        _format_lidar_array_raw("linear_depth", scan.linear_depth, max_values=max_values),
+        _format_lidar_array_raw("azimuth", scan.azimuth, max_values=max_values),
+        _format_lidar_array_raw("point_cloud", scan.point_cloud, max_values=max_values),
+        _format_lidar_array_raw("intensity", scan.intensity, max_values=max_values),
+    ]
+    return " ".join(parts)
+
+
 def create_camera(
     prim_path: str,
     pose: Any,
@@ -647,18 +686,23 @@ def run() -> int:
                 status = "connected" if receiver.connected else "waiting"
                 peer = f"{receiver.peer[0]}:{receiver.peer[1]}" if receiver.peer else "-"
                 pos, rot = pose.get_pos_rot()
-                lidar_summary = lidar_scan.summary() if lidar_scan is not None else {"range_count": 0}
+                lidar_summary = lidar_scan.summary() if lidar_scan is not None else {}
                 print(
                     "[viewer] "
                     f"{status} peer={peer} mult={multiplier:.2f} "
                     f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f} "
-                    f"lidar_pts={int(lidar_summary['range_count'])} "
+                    f"lidar_ranges={int(lidar_summary.get('range_count') or 0)} "
+                    f"lidar_points={int(lidar_summary.get('point_count') or 0)} "
+                    f"lidar_depth={int(lidar_summary.get('depth_count') or 0)} "
+                    f"lidar_azimuth={int(lidar_summary.get('azimuth_count') or 0)} "
                     f"ground_m={_format_optional_m(ground_update.distance_m)} "
                     f"ray_hit={ground_update.hit_path or '-'} "
                     f"z_corr_m={ground_update.correction_m:.3f} "
                     f"avg_loop_ms={loop_timing.mean_ms:.2f} "
                     f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )
+                if lidar_scan is not None:
+                    print(_format_lidar_raw_debug(lidar_scan))
                 last_print = loop_start
 
             sleep_s = target_dt - (time.monotonic() - loop_start)
