@@ -29,7 +29,7 @@ DEFAULT_FOCAL_LENGTH_MM = 18.14756
 DEFAULT_SIM_CONFIG = REPO_ROOT / "configs" / "sim" / "isaac_3dgs.yaml"
 DEFAULT_CAMERA_CONFIG = REPO_ROOT / "configs" / "sim" / "camera.yaml"
 DEFAULT_FRONTIER_PYTHON = REPO_ROOT / "libs" / "standalone_frontier" / "python"
-DEFAULT_FRONTIER_OUTPUT = REPO_ROOT / "out" / "frontier_grid.ppm"
+DEFAULT_FRONTIER_OUTPUT = REPO_ROOT / "out" / "frontier_grid.png"
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -423,8 +423,22 @@ def update_frontier_from_scan(frontier: FrontierRuntime, scan: Any, pose: Any, l
     )
 
 
-def save_frontier_grid_ppm(result: Any, output_path: Path, scale: int = 1) -> None:
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    import struct
+    import zlib
+
+    return (
+        struct.pack(">I", len(data))
+        + chunk_type
+        + data
+        + struct.pack(">I", zlib.crc32(chunk_type + data) & 0xFFFFFFFF)
+    )
+
+
+def save_frontier_grid_png(result: Any, output_path: Path, scale: int = 1) -> None:
     import numpy as np
+    import struct
+    import zlib
 
     grid = np.asarray(result.grid_map, dtype=np.uint8)
     palette = np.array(
@@ -452,8 +466,12 @@ def save_frontier_grid_ppm(result: Any, output_path: Path, scale: int = 1) -> No
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("wb") as f:
-        f.write(f"P6\n{image.shape[1]} {image.shape[0]}\n255\n".encode("ascii"))
-        f.write(image.tobytes())
+        height, width = image.shape[:2]
+        raw = b"".join(b"\x00" + image[row].tobytes() for row in range(height))
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(_png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        f.write(_png_chunk(b"IDAT", zlib.compress(raw)))
+        f.write(_png_chunk(b"IEND", b""))
 
 
 def create_camera(
@@ -675,7 +693,7 @@ def run() -> int:
                     f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )
                 if frontier is not None and frontier_result is not None:
-                    save_frontier_grid_ppm(frontier_result, frontier.output_path, frontier.image_scale)
+                    save_frontier_grid_png(frontier_result, frontier.output_path, frontier.image_scale)
                     print(
                         f"[frontier] grid={frontier.output_path} "
                         f"frontiers={json.dumps(frontier_result.frontiers, ensure_ascii=False)}"
