@@ -88,6 +88,7 @@ I2O2I/
 │   ├── sim/
 │   │   ├── camera.yaml       # UDP gamepad camera viewer 防穿模参数
 │   │   ├── isaac_3dgs.yaml   # IsaacSim/3DGS 与 UDP gamepad camera viewer 启动参数
+│   │   ├── lidar.yaml        # camera-bound PhysX 2D LiDAR 参数
 │   │   └── mock.yaml         # Mock 场景定义
 │   ├── skills/
 │   │   ├── socialnav.yaml    # SocialNav skill 默认参数
@@ -293,7 +294,13 @@ bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 
 默认启用半径 `0.025m` 的 PhysX sphere sweep，等价于直径 `0.05m` 的相机碰撞体，用于避免相机穿模。
 
-### 8. 单元测试
+### 8. IsaacSim PhysX 2D LiDAR
+
+`src/i2o2i_nav/sim/isaac/lidar.py` 提供 camera-bound PhysX 2D LiDAR 封装，基于 Isaac Sim 官方 `isaacsim.sensors.physx.RotatingLidarPhysX` 示例。配置从 `configs/sim/lidar.yaml` 读取，支持设置相机下方挂载高度、最近/最远距离、是否累积点云、水平射线密度和旋转频率。
+
+在 IsaacSim task config 中设置 `enable_lidar: true` 后，`IsaacSimEnv` 会把 LiDAR 作为 front camera 的子 prim 创建在相机局部坐标 `(0, 0, -mount_height_m)`，并在 observation metadata 中写入轻量 `lidar` summary。完整数据通过 `IsaacSimSimulator.get_lidar_data()`、`IsaacSimEnv.get_lidar_data()` 或 `CameraBoundPhysXLidar.get_lidar_data()` 获取，开关接口为 `enable_lidar()` / `disable_lidar()`。
+
+### 9. 单元测试
 
 ```bash
 python -m pytest -q

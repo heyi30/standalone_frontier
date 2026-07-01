@@ -57,6 +57,7 @@ class IsaacSimSimulator(BaseSimulator):
             max_linear_speed=float(self.config.get("max_linear_speed", 2.0)),
             max_angular_speed=float(self.config.get("max_angular_speed", 1.5)),
             lookahead_gain=float(self.config.get("lookahead_gain", 1.0)),
+            enable_lidar=bool(self.config.get("enable_lidar", False)),
             warmup_steps=int(self.config.get("warmup_steps", 5)),
             camera_rig=camera_cfg,
         )
@@ -104,6 +105,21 @@ class IsaacSimSimulator(BaseSimulator):
     def get_pose(self) -> Pose:
         obs = self.get_observation()
         return obs.pose
+
+    def get_lidar_data(self):
+        if self._env is None:
+            return None
+        return self._env.get_lidar_data()
+
+    def enable_lidar(self) -> None:
+        self.config["enable_lidar"] = True
+        if self._env is not None:
+            self._env.enable_lidar()
+
+    def disable_lidar(self) -> None:
+        self.config["enable_lidar"] = False
+        if self._env is not None:
+            self._env.disable_lidar()
 
     def check_collision(self, pose: Optional[Pose] = None) -> bool:
         return False
