@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import math
 import socket
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -250,7 +251,7 @@ def compute_camera_z_correction(
     return height_error_m * float(correction_ratio)
 
 
-def _load_simulation_app(headless: bool, gpu_id: int) -> Any:
+def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -> Any:
     try:
         from isaacsim import SimulationApp
     except ImportError:
@@ -261,7 +262,16 @@ def _load_simulation_app(headless: bool, gpu_id: int) -> Any:
                 "Isaac Sim Python is required. Run this with Isaac Sim's python.sh or python environment."
             ) from exc
 
-    return SimulationApp({"headless": headless, "multi_gpu": False, "active_gpu": gpu_id})
+    launch_config = {
+        "headless": headless,
+        "multi_gpu": False,
+        "active_gpu": gpu_id,
+        "width": int(width),
+        "height": int(height),
+        "window_width": int(width),
+        "window_height": int(height),
+    }
+    return SimulationApp(launch_config)
 
 
 def _make_np_array(values: list[float]) -> Any:
@@ -378,6 +388,73 @@ def push_camera_pose(camera: Any, pose: Any) -> None:
         camera.set_world_pose(position=position, orientation=orientation)
 
 
+class LidarOpenCVViewerProcess:
+    """Send rendered LiDAR images to a plain Python OpenCV display process."""
+
+    def __init__(self, python_executable: str, window_name: str, image_size_px: int, wait_key_ms: int) -> None:
+        self.python_executable = python_executable
+        self.window_name = window_name
+        self.image_size_px = int(image_size_px)
+        self.wait_key_ms = int(wait_key_ms)
+        self.process: subprocess.Popen[bytes] | None = None
+        self.closed_by_user = False
+
+    def start(self) -> None:
+        if self.process is not None:
+            return
+        script_path = Path(__file__).resolve().with_name("opencv_lidar_viewer.py")
+        self.process = subprocess.Popen(
+            [
+                self.python_executable,
+                str(script_path),
+                "--width",
+                str(self.image_size_px),
+                "--height",
+                str(self.image_size_px),
+                "--window-name",
+                self.window_name,
+                "--wait-ms",
+                str(self.wait_key_ms),
+            ],
+            stdin=subprocess.PIPE,
+        )
+
+    def send(self, image: Any) -> bool:
+        self.start()
+        if self.process is None:
+            return False
+        return_code = self.process.poll()
+        if return_code is not None:
+            self.closed_by_user = return_code == 0
+            return False
+        if self.process.stdin is None:
+            return False
+        try:
+            self.process.stdin.write(image.tobytes(order="C"))
+            self.process.stdin.flush()
+        except (BrokenPipeError, OSError):
+            return_code = self.process.poll()
+            self.closed_by_user = return_code == 0
+            return False
+        return True
+
+    def close(self) -> None:
+        if self.process is None:
+            return
+        if self.process.stdin is not None:
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=2.0)
+
+
 def run() -> int:
     sim_config = load_sim_config()
     viewer_config = sim_config["udp_gamepad_camera"]
@@ -406,19 +483,23 @@ def run() -> int:
         print(f"[udp] Accepting packets only from {udp_config['client_host']}")
 
     sim_app = None
-    lidar_viz_window: str | None = None
+    lidar_viewer: LidarOpenCVViewerProcess | None = None
     lidar_viz_enabled = False
     try:
-        sim_app = _load_simulation_app(bool(sim_config["headless"]), int(sim_config["gpu_id"]))
+        sim_app = _load_simulation_app(
+            bool(sim_config["headless"]),
+            int(sim_config["gpu_id"]),
+            int(sim_camera_config["width"]),
+            int(sim_camera_config["height"]),
+        )
 
         from omni.isaac.core import World
         from omni.isaac.core.utils.stage import open_stage
         from i2o2i_nav.sim.isaac.camera import CameraAction, CameraPose, apply_camera_action
         from i2o2i_nav.sim.isaac.lidar import (
             CameraBoundPhysXLidar,
-            close_lidar_visualization,
             load_lidar_visualization_config,
-            show_lidar_scan_opencv,
+            render_lidar_scan_opencv,
         )
 
         open_stage(str(usd_path))
@@ -449,8 +530,14 @@ def run() -> int:
 
         lidar = CameraBoundPhysXLidar.from_config_file()
         lidar_viz_config = load_lidar_visualization_config()
-        lidar_viz_window = lidar_viz_config.window_name
         lidar_viz_enabled = bool(lidar_viz_config.enabled)
+        if lidar_viz_enabled:
+            lidar_viewer = LidarOpenCVViewerProcess(
+                python_executable=lidar_viz_config.python_executable,
+                window_name=lidar_viz_config.window_name,
+                image_size_px=lidar_viz_config.image_size_px,
+                wait_key_ms=lidar_viz_config.wait_key_ms,
+            )
         if lidar.config.enabled:
             lidar.create(str(viewer_config["camera_prim"]), world=world)
             print(
@@ -519,18 +606,22 @@ def run() -> int:
             world.step(render=not bool(sim_config["headless"]))
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
             lidar_scan = lidar.get_lidar_data() if lidar is not None else None
-            if lidar_scan is not None and lidar_viz_enabled:
+            if lidar_scan is not None and lidar_viz_enabled and lidar_viewer is not None:
                 try:
-                    key = show_lidar_scan_opencv(
+                    lidar_image = render_lidar_scan_opencv(
                         lidar_scan,
                         config=lidar_viz_config,
                         max_range_m=lidar.config.max_range_m,
                     )
+                    sent = lidar_viewer.send(lidar_image)
                 except Exception as exc:
                     lidar_viz_enabled = False
                     print(f"[viewer] OpenCV LiDAR visualization disabled: {exc}")
                 else:
-                    if key in (27, ord("q")):
+                    if not sent:
+                        lidar_viz_enabled = False
+                        print("[viewer] OpenCV LiDAR visualization process stopped")
+                    if lidar_viewer.closed_by_user:
                         receiver.quit_requested = True
 
             ground_update = update_camera_z_from_ground_probe(pose, height_probe_config)
@@ -560,11 +651,8 @@ def run() -> int:
             if sleep_s > 0.0:
                 time.sleep(sleep_s)
     finally:
-        if lidar_viz_window:
-            try:
-                close_lidar_visualization(lidar_viz_window)
-            except Exception:
-                pass
+        if lidar_viewer is not None:
+            lidar_viewer.close()
         receiver.close()
         if sim_app is not None:
             sim_app.close()

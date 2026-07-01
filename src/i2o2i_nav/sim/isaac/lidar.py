@@ -128,6 +128,7 @@ class LidarVisualizationConfig:
     """OpenCV visualization settings for a 2D LiDAR scan."""
 
     enabled: bool = True
+    python_executable: str = "python3"
     window_name: str = "CameraBound2DLidar"
     image_size_px: int = 640
     range_m: float = 30.0
@@ -140,6 +141,7 @@ class LidarVisualizationConfig:
         data = dict(data or {})
         cfg = cls(
             enabled=bool(data.get("enabled", True)),
+            python_executable=str(data.get("python_executable", "python3")),
             window_name=str(data.get("window_name", "CameraBound2DLidar")),
             image_size_px=int(data.get("image_size_px", 640)),
             range_m=float(data.get("range_m", 30.0)),
@@ -151,6 +153,8 @@ class LidarVisualizationConfig:
         return cfg
 
     def validate(self) -> None:
+        if not self.python_executable.strip():
+            raise ValueError("lidar visualization python_executable must not be empty")
         if not self.window_name.strip():
             raise ValueError("lidar visualization window_name must not be empty")
         if self.image_size_px <= 0:
@@ -237,32 +241,6 @@ def render_lidar_scan_opencv(
     )
     cv2.putText(image, text, (12, size - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
     return image
-
-
-def show_lidar_scan_opencv(
-    scan: LidarScan,
-    config: LidarVisualizationConfig | None = None,
-    max_range_m: float | None = None,
-) -> int:
-    """Show a LiDAR scan in an OpenCV window and return ``cv2.waitKey``."""
-
-    import cv2
-
-    cfg = config or LidarVisualizationConfig()
-    image = render_lidar_scan_opencv(scan, config=cfg, max_range_m=max_range_m)
-    cv2.imshow(cfg.window_name, image)
-    return int(cv2.waitKey(int(cfg.wait_key_ms)) & 0xFF)
-
-
-def close_lidar_visualization(window_name: str | None = None) -> None:
-    """Close OpenCV LiDAR visualization windows."""
-
-    import cv2
-
-    if window_name:
-        cv2.destroyWindow(window_name)
-    else:
-        cv2.destroyAllWindows()
 
 
 class CameraBoundPhysXLidar:

@@ -22,14 +22,15 @@ camera_bound_2d_lidar:
 
   # 2D planar scan: one horizontal sweep around the vertical axis.
   horizontal_fov_deg: 360.0
-  vertical_fov_deg: 0.0
+  vertical_fov_deg: 1.0
   vertical_resolution_deg: 1.0
 
   # PhysX debug draw in the Isaac Sim viewport.
-  draw: false
+  draw: true
 
 opencv_visualization:
   enabled: true
+  python_executable: python3
   window_name: CameraBound2DLidar
   image_size_px: 640
   range_m: 30.0
