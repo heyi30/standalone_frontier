@@ -406,12 +406,20 @@ def run() -> int:
         print(f"[udp] Accepting packets only from {udp_config['client_host']}")
 
     sim_app = None
+    lidar_viz_window: str | None = None
+    lidar_viz_enabled = False
     try:
         sim_app = _load_simulation_app(bool(sim_config["headless"]), int(sim_config["gpu_id"]))
 
         from omni.isaac.core import World
         from omni.isaac.core.utils.stage import open_stage
         from i2o2i_nav.sim.isaac.camera import CameraAction, CameraPose, apply_camera_action
+        from i2o2i_nav.sim.isaac.lidar import (
+            CameraBoundPhysXLidar,
+            close_lidar_visualization,
+            load_lidar_visualization_config,
+            show_lidar_scan_opencv,
+        )
 
         open_stage(str(usd_path))
         world = World(
@@ -438,6 +446,23 @@ def run() -> int:
             headless=bool(sim_config["headless"]),
         )
         push_camera_pose(camera, pose)
+
+        lidar = CameraBoundPhysXLidar.from_config_file()
+        lidar_viz_config = load_lidar_visualization_config()
+        lidar_viz_window = lidar_viz_config.window_name
+        lidar_viz_enabled = bool(lidar_viz_config.enabled)
+        if lidar.config.enabled:
+            lidar.create(str(viewer_config["camera_prim"]), world=world)
+            print(
+                "[viewer] PhysX 2D LiDAR enabled "
+                f"prim={lidar.prim_path} mount_z=-{lidar.config.mount_height_m:.3f}m "
+                f"range=[{lidar.config.min_range_m:.3f},{lidar.config.max_range_m:.3f}]m "
+                f"density={lidar.config.density} freq={lidar.config.frequency_hz:.3f}Hz "
+                f"opencv_viz={lidar_viz_enabled}"
+            )
+        else:
+            lidar = None
+            lidar_viz_enabled = False
 
         for _ in range(max(0, int(sim_config["warmup_steps"]))):
             world.step(render=not bool(sim_config["headless"]))
@@ -493,6 +518,21 @@ def run() -> int:
             isaac_step_start = time.monotonic()
             world.step(render=not bool(sim_config["headless"]))
             isaac_step_timing.add(time.monotonic() - isaac_step_start)
+            lidar_scan = lidar.get_lidar_data() if lidar is not None else None
+            if lidar_scan is not None and lidar_viz_enabled:
+                try:
+                    key = show_lidar_scan_opencv(
+                        lidar_scan,
+                        config=lidar_viz_config,
+                        max_range_m=lidar.config.max_range_m,
+                    )
+                except Exception as exc:
+                    lidar_viz_enabled = False
+                    print(f"[viewer] OpenCV LiDAR visualization disabled: {exc}")
+                else:
+                    if key in (27, ord("q")):
+                        receiver.quit_requested = True
+
             ground_update = update_camera_z_from_ground_probe(pose, height_probe_config)
             if ground_update.applied:
                 push_camera_pose(camera, pose)
@@ -502,10 +542,12 @@ def run() -> int:
                 status = "connected" if receiver.connected else "waiting"
                 peer = f"{receiver.peer[0]}:{receiver.peer[1]}" if receiver.peer else "-"
                 pos, rot = pose.get_pos_rot()
+                lidar_summary = lidar_scan.summary() if lidar_scan is not None else {"range_count": 0}
                 print(
                     "[viewer] "
                     f"{status} peer={peer} mult={multiplier:.2f} "
                     f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f} "
+                    f"lidar_pts={int(lidar_summary['range_count'])} "
                     f"ground_m={_format_optional_m(ground_update.distance_m)} "
                     f"ray_hit={ground_update.hit_path or '-'} "
                     f"z_corr_m={ground_update.correction_m:.3f} "
@@ -518,6 +560,11 @@ def run() -> int:
             if sleep_s > 0.0:
                 time.sleep(sleep_s)
     finally:
+        if lidar_viz_window:
+            try:
+                close_lidar_visualization(lidar_viz_window)
+            except Exception:
+                pass
         receiver.close()
         if sim_app is not None:
             sim_app.close()

@@ -296,9 +296,11 @@ bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 
 ### 8. IsaacSim PhysX 2D LiDAR
 
-`src/i2o2i_nav/sim/isaac/lidar.py` 提供 camera-bound PhysX 2D LiDAR 封装，基于 Isaac Sim 官方 `isaacsim.sensors.physx.RotatingLidarPhysX` 示例。配置从 `configs/sim/lidar.yaml` 读取，支持设置相机下方挂载高度、最近/最远距离、是否累积点云、水平射线密度和旋转频率。
+`src/i2o2i_nav/sim/isaac/lidar.py` 提供 camera-bound PhysX 2D LiDAR 封装，基于 Isaac Sim 官方 `isaacsim.sensors.physx.RotatingLidarPhysX` 示例。配置从 `configs/sim/lidar.yaml` 读取，支持设置相机下方挂载高度、最近/最远距离、是否累积点云、水平射线密度、旋转频率和 OpenCV 可视化窗口。
 
 在 IsaacSim task config 中设置 `enable_lidar: true` 后，`IsaacSimEnv` 会把 LiDAR 作为 front camera 的子 prim 创建在相机局部坐标 `(0, 0, -mount_height_m)`，并在 observation metadata 中写入轻量 `lidar` summary。完整数据通过 `IsaacSimSimulator.get_lidar_data()`、`IsaacSimEnv.get_lidar_data()` 或 `CameraBoundPhysXLidar.get_lidar_data()` 获取，开关接口为 `enable_lidar()` / `disable_lidar()`。
+
+`scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 PhysX 2D LiDAR，并在主循环里用 OpenCV 显示俯视扫描图；`+x/front` 显示为画面上方，`+y/left` 显示为画面左侧。OpenCV 窗口按 `q` 或 `Esc` 会退出 viewer。
 
 ### 9. 单元测试
 

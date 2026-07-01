@@ -27,3 +27,12 @@ camera_bound_2d_lidar:
 
   # PhysX debug draw in the Isaac Sim viewport.
   draw: false
+
+opencv_visualization:
+  enabled: true
+  window_name: CameraBound2DLidar
+  image_size_px: 640
+  range_m: 30.0
+  draw_rays: true
+  point_radius_px: 2
+  wait_key_ms: 1

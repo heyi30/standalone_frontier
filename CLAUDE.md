@@ -105,7 +105,7 @@ Mock mode (`--mock` flag) sets `sim.backend = "mock"` and uses `MockSkill` / `Mo
 
 `configs/sim/camera.yaml` stores UDP gamepad camera viewer collision settings. The viewer enables PhysX sphere sweep collision by default through `udp_gamepad_camera.collision`, currently using radius `0.025m` and skin `0.005m`.
 
-`configs/sim/lidar.yaml` stores the camera-bound PhysX 2D LiDAR settings used by `src/i2o2i_nav/sim/isaac/lidar.py`: camera-frame mount height, valid range, accumulation, ray density, rotation frequency, FOV, and debug draw. `IsaacSimConfig.enable_lidar` is the runtime master switch; when enabled, `IsaacSimEnv` mounts the LiDAR below the front camera and exposes `get_lidar_data()`, `enable_lidar()`, and `disable_lidar()`.
+`configs/sim/lidar.yaml` stores the camera-bound PhysX 2D LiDAR settings used by `src/i2o2i_nav/sim/isaac/lidar.py`: camera-frame mount height, valid range, accumulation, ray density, rotation frequency, FOV, debug draw, and OpenCV visualization. `IsaacSimConfig.enable_lidar` is the runtime master switch; when enabled, `IsaacSimEnv` mounts the LiDAR below the front camera and exposes `get_lidar_data()`, `enable_lidar()`, and `disable_lidar()`. The UDP gamepad camera viewer creates this LiDAR on startup and refreshes the OpenCV top-down scan view synchronously in its main loop.
 
 ## Key Data Contracts
 
