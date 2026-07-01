@@ -562,7 +562,6 @@ def run() -> int:
             physics_dt=float(sim_config["physics_dt"]),
             rendering_dt=float(sim_config["rendering_dt"]),
         )
-        world.reset()
 
         pose = CameraPose(
             [
@@ -604,6 +603,10 @@ def run() -> int:
         else:
             lidar = None
             lidar_viz_enabled = False
+
+        world.reset()
+        pose.set_pose(pose.x, pose.y, pose.z, pose.roll, pose.pitch, pose.yaw)
+        push_camera_pose(camera, pose)
 
         for _ in range(max(0, int(sim_config["warmup_steps"]))):
             world.step(render=not bool(sim_config["headless"]))
