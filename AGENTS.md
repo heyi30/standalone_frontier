@@ -25,8 +25,6 @@
 
 ## 测试
 
-- 新增模块必须伴随单元测试
-- 每次代码修改后先跑 mock 测试：`pytest -q`
 - 真实服务 smoke test 只在 server 可用时手动运行
 - `tests/test_no_d2d_runtime_imports.py` 通过 AST 扫描保证 `src/i2o2i_nav` 与 `scripts/run` 没有 `d2d_navagent` 运行时导入
 

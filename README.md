@@ -345,6 +345,5 @@ I2O2I 只通过 HTTP adapter 调用外部模型服务，不把模型代码硬拷
 - Python 3.10+，snake_case 函数/变量，PascalCase 类，SCREAMING_SNAKE_CASE 常量
 - 使用 `dataclasses` 定义数据契约
 - API key / base_url / model 只通过环境变量或配置注入，不硬编码到源码
-- 新增模块必须伴随单元测试
 - 阶段切换必须经 `TransitionVerifier`；brain agent 不直接输出 `ControlCommand`
 - `src/i2o2i_nav` 与 `scripts/run` 不引入外部 `d2d_navagent` 运行时依赖，`tests/test_no_d2d_runtime_imports.py` 通过 AST 扫描保证这一点
