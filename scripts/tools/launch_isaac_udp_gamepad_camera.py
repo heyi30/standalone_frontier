@@ -370,6 +370,7 @@ def _format_lidar_raw_debug(scan: Any, max_values: int = 8) -> str:
         f"step={int(summary.get('physics_step') or 0)} "
         f"rows={int(summary.get('num_rows') or 0)} "
         f"cols={int(summary.get('num_cols') or 0)} "
+        f"ticked_cols={int(summary.get('num_cols_in_last_step') or 0)} "
         f"raw_keys=[{raw_keys}]",
         _format_lidar_array_raw("depth", scan.depth, max_values=max_values),
         _format_lidar_array_raw("linear_depth", scan.linear_depth, max_values=max_values),
@@ -695,6 +696,7 @@ def run() -> int:
                     f"lidar_points={int(lidar_summary.get('point_count') or 0)} "
                     f"lidar_depth={int(lidar_summary.get('depth_count') or 0)} "
                     f"lidar_azimuth={int(lidar_summary.get('azimuth_count') or 0)} "
+                    f"lidar_ticked_cols={int(lidar_summary.get('num_cols_in_last_step') or 0)} "
                     f"ground_m={_format_optional_m(ground_update.distance_m)} "
                     f"ray_hit={ground_update.hit_path or '-'} "
                     f"z_corr_m={ground_update.correction_m:.3f} "

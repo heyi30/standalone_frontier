@@ -97,6 +97,7 @@ class LidarScan:
     intensity: np.ndarray | None = None
     num_rows: int = 0
     num_cols: int = 0
+    num_cols_in_last_step: int = 0
     raw_frame: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -116,6 +117,7 @@ class LidarScan:
             "physics_step": self.physics_step,
             "num_rows": self.num_rows,
             "num_cols": self.num_cols,
+            "num_cols_in_last_step": self.num_cols_in_last_step,
             "depth_count": _array_count(self.depth),
             "linear_depth_count": _array_count(self.linear_depth),
             "azimuth_count": _array_count(self.azimuth),
@@ -357,6 +359,7 @@ class CameraBoundPhysXLidar:
             intensity=_to_numpy(frame.get("intensity")),
             num_rows=_safe_sensor_int(self._lidar, "get_num_rows"),
             num_cols=_safe_sensor_int(self._lidar, "get_num_cols"),
+            num_cols_in_last_step=_safe_sensor_int(self._lidar, "get_num_cols_in_last_step"),
             raw_frame=frame,
         )
         if self.config.accumulate and point_cloud is not None and point_cloud.size:
