@@ -24,6 +24,20 @@ udp_gamepad_camera:
     deadzone: 0.10
     trigger_deadzone: 0.05
   camera_prim: /World/XboxUdpCamera
+  height_lidar:
+    prim_name: GroundHeightLidar
+    mount_offset_m: 0.2
+    target_height_m: 1.0
+    deadzone_m: 0.05
+    correction_ratio: 0.1
+    min_range_m: 0.01
+    max_range_m: 10.0
+    horizontal_fov_deg: 1.0
+    vertical_fov_deg: 0.0
+    horizontal_resolution_deg: 1.0
+    vertical_resolution_deg: 1.0
+    rotation_hz: 0.0
+    draw: false
   tick_hz: 60.0
   print_every: 1.0
   start_pose:

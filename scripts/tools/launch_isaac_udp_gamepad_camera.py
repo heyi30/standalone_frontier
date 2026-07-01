@@ -60,6 +60,22 @@ class GamepadState:
         return cls()
 
 
+@dataclass
+class RunningAverage:
+    total_s: float = 0.0
+    count: int = 0
+
+    def add(self, value_s: float) -> None:
+        self.total_s += float(value_s)
+        self.count += 1
+
+    @property
+    def mean_ms(self) -> float:
+        if self.count == 0:
+            return 0.0
+        return self.total_s * 1000.0 / float(self.count)
+
+
 def _clamp(value: Any, low: float, high: float, default: float = 0.0) -> float:
     try:
         number = float(value)
@@ -209,6 +225,23 @@ def _camera_aperture_for_hfov(hfov_deg: float, width: int, height: int) -> tuple
     return horizontal, vertical
 
 
+def compute_camera_z_correction(
+    lidar_distance_m: float | None,
+    mount_offset_m: float,
+    target_height_m: float,
+    deadzone_m: float,
+    correction_ratio: float,
+) -> float:
+    if lidar_distance_m is None:
+        return 0.0
+
+    measured_camera_height_m = float(lidar_distance_m) + float(mount_offset_m)
+    height_error_m = float(target_height_m) - measured_camera_height_m
+    if abs(height_error_m) <= float(deadzone_m):
+        return 0.0
+    return height_error_m * float(correction_ratio)
+
+
 def _load_simulation_app(headless: bool, gpu_id: int) -> Any:
     try:
         from isaacsim import SimulationApp
@@ -227,6 +260,59 @@ def _make_np_array(values: list[float]) -> Any:
     import numpy as np
 
     return np.array(values, dtype=np.float64)
+
+
+def create_ground_height_lidar(camera_prim_path: str, config: dict[str, Any]) -> Any:
+    from isaacsim.sensors.physx import RotatingLidarPhysX
+    from i2o2i_nav.sim.isaac.camera import euler_to_quat_wxyz
+
+    prim_name = str(config["prim_name"]).strip("/")
+    lidar = RotatingLidarPhysX(
+        prim_path=f"{camera_prim_path.rstrip('/')}/{prim_name}",
+        name=prim_name,
+        translation=_make_np_array([0.0, 0.0, -float(config["mount_offset_m"])]),
+        orientation=euler_to_quat_wxyz(0.0, -90.0, 0.0),
+        rotation_frequency=float(config["rotation_hz"]),
+        fov=(float(config["horizontal_fov_deg"]), float(config["vertical_fov_deg"])),
+        resolution=(float(config["horizontal_resolution_deg"]), float(config["vertical_resolution_deg"])),
+        valid_range=(float(config["min_range_m"]), float(config["max_range_m"])),
+    )
+    lidar.initialize()
+    lidar.add_depth_data_to_frame()
+    if bool(config["draw"]):
+        lidar.enable_visualization(draw_points=True, draw_lines=True)
+    return lidar
+
+
+def read_lidar_distance_m(lidar: Any, max_range_m: float) -> float | None:
+    import numpy as np
+
+    depth = lidar.get_current_frame().get("depth")
+    if depth is None:
+        return None
+
+    readings = np.asarray(depth, dtype=np.float64).reshape(-1)
+    valid = readings[np.isfinite(readings) & (readings > 0.0) & (readings <= float(max_range_m))]
+    if valid.size == 0:
+        return None
+    return float(valid.min())
+
+
+def update_camera_z_from_lidar(pose: Any, lidar: Any, config: dict[str, Any]) -> bool:
+    distance_m = read_lidar_distance_m(lidar, float(config["max_range_m"]))
+    correction_m = compute_camera_z_correction(
+        distance_m,
+        mount_offset_m=float(config["mount_offset_m"]),
+        target_height_m=float(config["target_height_m"]),
+        deadzone_m=float(config["deadzone_m"]),
+        correction_ratio=float(config["correction_ratio"]),
+    )
+    if abs(correction_m) <= 1e-9:
+        return False
+
+    pos, _ = pose.get_pos_rot()
+    pose.set_pos(pos[0], pos[1], pos[2] + correction_m)
+    return True
 
 
 def create_camera(
@@ -282,6 +368,7 @@ def run() -> int:
     viewer_config = sim_config["udp_gamepad_camera"]
     udp_config = viewer_config["udp"]
     control_config = viewer_config["controls"]
+    height_lidar_config = viewer_config["height_lidar"]
     start_pose_config = viewer_config["start_pose"]
     sim_camera_config = sim_config["camera"]
 
@@ -336,6 +423,7 @@ def run() -> int:
             headless=bool(sim_config["headless"]),
         )
         push_camera_pose(camera, pose)
+        ground_height_lidar = create_ground_height_lidar(str(viewer_config["camera_prim"]), height_lidar_config)
 
         for _ in range(max(0, int(sim_config["warmup_steps"]))):
             world.step(render=not bool(sim_config["headless"]))
@@ -348,6 +436,8 @@ def run() -> int:
         target_dt = 1.0 / max(float(viewer_config["tick_hz"]), 1.0)
         last_time = time.monotonic()
         last_print = 0.0
+        loop_timing = RunningAverage()
+        isaac_step_timing = RunningAverage()
 
         while sim_app.is_running() and not receiver.quit_requested:
             loop_start = time.monotonic()
@@ -386,8 +476,13 @@ def run() -> int:
                 apply_camera_action(pose, action)
                 push_camera_pose(camera, pose)
 
+            isaac_step_start = time.monotonic()
             world.step(render=not bool(sim_config["headless"]))
+            isaac_step_timing.add(time.monotonic() - isaac_step_start)
+            if update_camera_z_from_lidar(pose, ground_height_lidar, height_lidar_config):
+                push_camera_pose(camera, pose)
 
+            loop_timing.add(time.monotonic() - loop_start)
             if float(viewer_config["print_every"]) > 0.0 and loop_start - last_print >= float(viewer_config["print_every"]):
                 status = "connected" if receiver.connected else "waiting"
                 peer = f"{receiver.peer[0]}:{receiver.peer[1]}" if receiver.peer else "-"
@@ -395,7 +490,9 @@ def run() -> int:
                 print(
                     "[viewer] "
                     f"{status} peer={peer} mult={multiplier:.2f} "
-                    f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f}"
+                    f"pos=({pos[0]:.2f},{pos[1]:.2f},{pos[2]:.2f}) yaw={rot[2]:.1f} "
+                    f"avg_loop_ms={loop_timing.mean_ms:.2f} "
+                    f"avg_isaac_step_ms={isaac_step_timing.mean_ms:.2f}"
                 )
                 last_print = loop_start
 

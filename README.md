@@ -285,7 +285,7 @@ agent:
 
 `scripts/tools/launch_isaac_udp_gamepad_camera.sh` 启动 IsaacSim 并监听远程 Xbox 手柄 UDP JSON 包。相机移动复用 `i2o2i_nav.sim.isaac.camera.CameraAction` / `apply_camera_action()`。
 
-IsaacSim 的 `usd_path/headless/physics_dt/rendering_dt/gpu_id/warmup_steps` 以及 UDP 监听参数只从 `configs/sim/isaac_3dgs.yaml` 读取；相机 sphere sweep 防穿模参数只从 `configs/sim/camera.yaml` 读取。
+IsaacSim 的 `usd_path/headless/physics_dt/rendering_dt/gpu_id/warmup_steps` 以及 UDP 监听参数只从 `configs/sim/isaac_3dgs.yaml` 读取；相机 sphere sweep 防穿模参数只从 `configs/sim/camera.yaml` 读取。`udp_gamepad_camera.height_lidar` 会在相机下方 `0.2m` 绑定向下单线 LiDAR，并用 LiDAR 距离只修正相机 `z` 轴高度，默认目标离地 `1.0m`、死区 `0.05m`、每步修正比例 `0.1`。
 
 ```bash
 bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
