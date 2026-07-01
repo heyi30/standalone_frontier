@@ -2,14 +2,14 @@ camera_bound_2d_lidar:
   # Master switch for callers that instantiate this module directly.
   enabled: true
 
-  # The LiDAR is created as a sibling prim and follows the camera world pose.
+  # Raycast LiDAR label used in logs; no PhysX LiDAR USD prim is created.
   prim_name: CameraBound2DLidar
 
   # Project body-frame convention: +x front, +y left, +z up.
   # A positive value means the LiDAR sits this far below the camera.
   mount_height_m: 0.5
 
-  # PhysX valid range in meters.
+  # Raycast valid range in meters.
   min_range_m: 0.05
   max_range_m: 30.0
 
@@ -25,7 +25,7 @@ camera_bound_2d_lidar:
   vertical_fov_deg: 1.0
   vertical_resolution_deg: 1.0
 
-  # PhysX debug draw in the Isaac Sim viewport.
+  # Reserved for sensor debug draw; raycast LiDAR does not use PhysX LiDAR debug draw.
   draw: true
 
 opencv_visualization:

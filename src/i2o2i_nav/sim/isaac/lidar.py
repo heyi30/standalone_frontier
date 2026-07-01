@@ -1,8 +1,8 @@
-"""Camera-bound PhysX 2D LiDAR helpers.
+"""Camera-bound raycast 2D LiDAR helpers.
 
-The implementation follows Isaac Sim's official PhysX LiDAR example:
-``standalone_examples/api/isaacsim.sensors.physx/rotating_lidar_physX.py``.
-Heavy Isaac Sim imports are intentionally deferred until ``create()``.
+The LiDAR uses Isaac Sim's PhysX scene-query interface to cast a planar scan
+from a pose below the camera.  Heavy Isaac Sim imports are intentionally
+deferred until ``create()``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ DEFAULT_VISUALIZATION_SECTION = "opencv_visualization"
 
 @dataclass(frozen=True)
 class LidarConfig:
-    """Configuration for a camera-bound PhysX 2D LiDAR."""
+    """Configuration for a camera-bound raycast 2D LiDAR."""
 
     enabled: bool = True
     prim_name: str = "CameraBound2DLidar"
@@ -85,7 +85,7 @@ class LidarConfig:
 
 @dataclass
 class LidarScan:
-    """A single PhysX LiDAR frame."""
+    """A single raycast LiDAR frame."""
 
     enabled: bool
     time: float = 0.0
@@ -98,7 +98,7 @@ class LidarScan:
     num_rows: int = 0
     num_cols: int = 0
     num_cols_in_last_step: int = 0
-    source: str = "physx_lidar"
+    source: str = "raycast"
     raw_frame: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -253,23 +253,27 @@ def render_lidar_scan_opencv(
     return image
 
 
-class CameraBoundPhysXLidar:
-    """Create and read a 2D PhysX LiDAR bound below a camera prim."""
+class CameraBoundRaycastLidar:
+    """Create and read a camera-bound 2D LiDAR using PhysX scene-query rays."""
 
     def __init__(self, config: LidarConfig | None = None):
         self.config = config or LidarConfig()
         self._enabled = bool(self.config.enabled)
-        self._lidar = None
+        self._created = False
+        self._world = None
+        self._scene_query = None
         self._prim_path: str | None = None
         self._accumulated_points: list[np.ndarray] = []
         self._world_position = np.array([0.0, 0.0, -float(self.config.mount_height_m)], dtype=np.float64)
+        self._camera_yaw_deg = 0.0
+        self._scan_step = 0
 
     @classmethod
     def from_config_file(
         cls,
         config_path: str | Path = DEFAULT_LIDAR_CONFIG,
         section: str = DEFAULT_CONFIG_SECTION,
-    ) -> "CameraBoundPhysXLidar":
+    ) -> "CameraBoundRaycastLidar":
         return cls(load_lidar_config(config_path=config_path, section=section))
 
     @property
@@ -287,68 +291,33 @@ class CameraBoundPhysXLidar:
         camera_position: Any | None = None,
         camera_yaw_deg: float = 0.0,
     ):
-        """Create the PhysX LiDAR bound to ``camera_prim_path``.
+        """Create the raycast LiDAR bound to ``camera_prim_path``.
 
-        ``world`` is optional, but when provided the sensor is added through
-        ``world.scene.add(...)`` just like NVIDIA's official standalone sample.
-        The LiDAR is a sibling prim instead of a USD Camera child so its axes
-        remain in the project body frame: +x front, +y left, +z up.
+        The raycast LiDAR does not create a USD sensor prim.  ``prim_path`` is
+        kept as a stable label for logging while rays are cast from the tracked
+        world pose below the camera.  The scan frame follows the project body
+        convention: +x front, +y left, +z up.
         """
 
-        if self._lidar is not None:
+        if self._created:
             return self
 
-        from isaacsim.sensors.physx import RotatingLidarPhysX
+        import omni.physx
 
         camera_path = camera_prim_path.rstrip("/")
         prim_name = self.config.prim_name.strip("/")
         self._prim_path = f"{camera_path}_{prim_name}"
         position = _lidar_world_position(camera_position, self.config.mount_height_m)
-        orientation = _lidar_world_orientation(camera_yaw_deg)
         self._world_position = np.array(position, copy=True)
-
-        sensor = RotatingLidarPhysX(
-            prim_path=self._prim_path,
-            name=prim_name,
-            position=position,
-            orientation=orientation,
-            rotation_frequency=float(self.config.frequency_hz),
-            fov=(float(self.config.horizontal_fov_deg), float(self.config.vertical_fov_deg)),
-            resolution=(self.config.horizontal_resolution_deg, float(self.config.vertical_resolution_deg)),
-            valid_range=(float(self.config.min_range_m), float(self.config.max_range_m)),
-        )
-        if world is not None and hasattr(world, "scene"):
-            sensor = world.scene.add(sensor)
-
-        self._lidar = sensor
-        if hasattr(self._lidar, "initialize"):
-            self._lidar.initialize()
-
-        self._lidar.add_depth_data_to_frame()
-        self._lidar.add_linear_depth_data_to_frame()
-        self._lidar.add_azimuth_data_to_frame()
-        self._lidar.add_point_cloud_data_to_frame()
-        self._lidar.add_intensity_data_to_frame()
-
-        if self.config.draw:
-            self._lidar.enable_visualization()
-        else:
-            self._lidar.disable_visualization()
-
-        if self._enabled:
-            self._lidar.resume()
-        else:
-            self._lidar.pause()
+        self._camera_yaw_deg = float(camera_yaw_deg)
+        self._world = world
+        self._scene_query = omni.physx.get_physx_scene_query_interface()
+        self._created = True
         return self
 
     def set_camera_world_pose(self, camera_position: Any, camera_yaw_deg: float) -> None:
         self._world_position = _lidar_world_position(camera_position, self.config.mount_height_m)
-        if self._lidar is None:
-            return
-        self._lidar.set_world_pose(
-            position=self._world_position,
-            orientation=_lidar_world_orientation(camera_yaw_deg),
-        )
+        self._camera_yaw_deg = float(camera_yaw_deg)
 
     def set_camera_pose(self, camera_pose: Any) -> None:
         position, rotation = camera_pose.get_pos_rot()
@@ -356,13 +325,9 @@ class CameraBoundPhysXLidar:
 
     def enable(self) -> None:
         self._enabled = True
-        if self._lidar is not None:
-            self._lidar.resume()
 
     def disable(self) -> None:
         self._enabled = False
-        if self._lidar is not None:
-            self._lidar.pause()
 
     def enable_lidar(self) -> None:
         self.enable()
@@ -371,24 +336,55 @@ class CameraBoundPhysXLidar:
         self.disable()
 
     def get_lidar_data(self) -> LidarScan:
-        if self._lidar is None or not self._enabled:
+        if not self._created or not self._enabled:
             return LidarScan(enabled=False)
 
-        frame = self._lidar.get_current_frame() or {}
-        point_cloud = _to_numpy(frame.get("point_cloud"))
+        self._scan_step += 1
+        ranges, azimuth, point_cloud, intensity, hit_count = _raycast_lidar_frame(
+            scene_query=self._scene_query,
+            origin=self._world_position,
+            yaw_deg=self._camera_yaw_deg,
+            density=int(self.config.density),
+            horizontal_fov_deg=float(self.config.horizontal_fov_deg),
+            min_range_m=float(self.config.min_range_m),
+            max_range_m=float(self.config.max_range_m),
+        )
+        time_s = _safe_world_float(self._world, ("current_time", "get_current_time"))
+        if time_s is None:
+            time_s = float(self._scan_step) / float(self.config.frequency_hz)
+        physics_step = _safe_world_int(
+            self._world,
+            ("current_time_step_index", "get_current_time_step_index"),
+        )
+        if physics_step is None:
+            physics_step = self._scan_step
+
+        frame = {
+            "time": time_s,
+            "physics_step": physics_step,
+            "source": "raycast",
+            "depth": ranges,
+            "linear_depth": ranges,
+            "azimuth": azimuth,
+            "point_cloud": point_cloud,
+            "intensity": intensity,
+            "hit_count": hit_count,
+            "origin": np.array(self._world_position, copy=True),
+            "yaw_deg": float(self._camera_yaw_deg),
+        }
         scan = LidarScan(
             enabled=True,
-            time=float(frame.get("time") or 0.0),
-            physics_step=int(frame.get("physics_step") or 0),
-            depth=_to_numpy(frame.get("depth")),
-            linear_depth=_to_numpy(frame.get("linear_depth")),
-            azimuth=_to_numpy(frame.get("azimuth")),
+            time=float(time_s),
+            physics_step=int(physics_step),
+            depth=ranges,
+            linear_depth=ranges,
+            azimuth=azimuth,
             point_cloud=point_cloud,
-            intensity=_to_numpy(frame.get("intensity")),
-            num_rows=_safe_sensor_int(self._lidar, "get_num_rows"),
-            num_cols=_safe_sensor_int(self._lidar, "get_num_cols"),
-            num_cols_in_last_step=_safe_sensor_int(self._lidar, "get_num_cols_in_last_step"),
-            source="physx_lidar",
+            intensity=intensity,
+            num_rows=1,
+            num_cols=int(self.config.density),
+            num_cols_in_last_step=int(self.config.density),
+            source="raycast",
             raw_frame=frame,
         )
         if self.config.accumulate and scan.point_cloud is not None and scan.point_cloud.size:
@@ -405,6 +401,9 @@ class CameraBoundPhysXLidar:
 
     def clear_accumulated(self) -> None:
         self._accumulated_points.clear()
+
+
+CameraBoundPhysXLidar = CameraBoundRaycastLidar
 
 
 def _scan_xy_points(scan: LidarScan) -> np.ndarray:
@@ -461,10 +460,78 @@ def _lidar_world_position(camera_position: Any | None, mount_height_m: float) ->
     )
 
 
-def _lidar_world_orientation(camera_yaw_deg: float) -> np.ndarray:
-    from i2o2i_nav.sim.isaac.camera import euler_to_quat_wxyz
+def _raycast_lidar_frame(
+    scene_query: Any,
+    origin: np.ndarray,
+    yaw_deg: float,
+    density: int,
+    horizontal_fov_deg: float,
+    min_range_m: float,
+    max_range_m: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+    if scene_query is None:
+        import omni.physx
 
-    return euler_to_quat_wxyz(0.0, 0.0, float(camera_yaw_deg))
+        scene_query = omni.physx.get_physx_scene_query_interface()
+
+    count = max(1, int(density))
+    fov_rad = np.deg2rad(float(horizontal_fov_deg))
+    yaw_rad = np.deg2rad(float(yaw_deg))
+    azimuth = np.linspace(0.0, fov_rad, count, endpoint=False, dtype=np.float32)
+    ranges = np.zeros((count, 1), dtype=np.float32)
+    intensity = np.zeros((count, 1), dtype=np.float32)
+    points = np.zeros((count, 1, 3), dtype=np.float32)
+    origin_tuple = tuple(float(v) for v in np.asarray(origin, dtype=np.float64).reshape(-1)[:3])
+    min_range = float(min_range_m)
+    max_range = float(max_range_m)
+    hit_count = 0
+
+    for idx, angle in enumerate(azimuth):
+        world_angle = yaw_rad + float(angle)
+        direction = (float(np.cos(world_angle)), float(np.sin(world_angle)), 0.0)
+        hit = scene_query.raycast_closest(origin_tuple, direction, max_range)
+        if not hit.get("hit"):
+            continue
+
+        distance = float(hit.get("distance", 0.0))
+        if distance < min_range or distance > max_range:
+            continue
+
+        ranges[idx, 0] = distance
+        intensity[idx, 0] = 1.0
+        points[idx, 0, 0] = distance * float(np.cos(angle))
+        points[idx, 0, 1] = distance * float(np.sin(angle))
+        hit_count += 1
+
+    return ranges, azimuth, points, intensity, hit_count
+
+
+def _safe_world_float(world: Any, names: tuple[str, ...]) -> float | None:
+    for name in names:
+        value = _safe_world_attr(world, name)
+        if value is not None:
+            return float(value)
+    return None
+
+
+def _safe_world_int(world: Any, names: tuple[str, ...]) -> int | None:
+    for name in names:
+        value = _safe_world_attr(world, name)
+        if value is not None:
+            return int(value)
+    return None
+
+
+def _safe_world_attr(world: Any, name: str) -> Any | None:
+    if world is None:
+        return None
+    attr = getattr(world, name, None)
+    if attr is None:
+        return None
+    try:
+        return attr() if callable(attr) else attr
+    except Exception:
+        return None
 
 
 def _points_to_lidar_pixels(points_xy: np.ndarray, scale: float, center: int) -> np.ndarray:
@@ -516,23 +583,3 @@ def _point_count(value: np.ndarray | None) -> int:
     if points.ndim == 1:
         return int(points.size // 3)
     return int(points.reshape(-1, points.shape[-1]).shape[0])
-
-
-def _to_numpy(value: Any) -> np.ndarray | None:
-    if value is None:
-        return None
-    if hasattr(value, "detach"):
-        value = value.detach().cpu().numpy()
-    elif hasattr(value, "cpu") and hasattr(value.cpu(), "numpy"):
-        value = value.cpu().numpy()
-    return np.asarray(value)
-
-
-def _safe_sensor_int(sensor: Any, method_name: str) -> int:
-    method = getattr(sensor, method_name, None)
-    if method is None:
-        return 0
-    try:
-        return int(method())
-    except Exception:
-        return 0

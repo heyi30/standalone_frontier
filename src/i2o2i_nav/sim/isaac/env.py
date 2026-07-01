@@ -99,7 +99,7 @@ class IsaacSimEnv:
         self._cameras: Dict[str, Any] = {}  # ghost cameras: front/left/right
         self._pose_state = None  # isaac.camera.CameraPose
         self._robot = None  # isaac.robots.base.IsaacRobot
-        self._lidar = None  # isaac.lidar.CameraBoundPhysXLidar
+        self._lidar = None  # isaac.lidar.CameraBoundRaycastLidar
 
     # ------------------------------------------------------------------
     # Public API
@@ -306,14 +306,24 @@ class IsaacSimEnv:
         if self._camera is None or self._env is None:
             return
 
-        from i2o2i_nav.sim.isaac.lidar import CameraBoundPhysXLidar
+        from i2o2i_nav.sim.isaac.lidar import CameraBoundRaycastLidar
 
         camera_path = self._camera_prim_path()
-        self._lidar = CameraBoundPhysXLidar.from_config_file()
-        self._lidar.create(camera_path, world=self._env.world)
+        self._lidar = CameraBoundRaycastLidar.from_config_file()
+        camera_position = None
+        camera_yaw_deg = 0.0
+        if self._pose_state is not None:
+            camera_position, camera_rotation = self._pose_state.get_pos_rot()
+            camera_yaw_deg = float(camera_rotation[2])
+        self._lidar.create(
+            camera_path,
+            world=self._env.world,
+            camera_position=camera_position,
+            camera_yaw_deg=camera_yaw_deg,
+        )
         logger.info(
-            "Camera-bound PhysX 2D LiDAR enabled: "
-            f"prim={self._lidar.prim_path}, "
+            "Camera-bound raycast 2D LiDAR enabled: "
+            f"label={self._lidar.prim_path}, "
             f"mount_z=-{self._lidar.config.mount_height_m:.3f}m, "
             f"range=[{self._lidar.config.min_range_m:.3f}, {self._lidar.config.max_range_m:.3f}]m, "
             f"density={self._lidar.config.density}, "
@@ -404,6 +414,9 @@ class IsaacSimEnv:
                 camera.set_world_pose(position=pos, orientation=quat)
         elif self._camera is not None:
             self._camera.set_world_pose(position=pos, orientation=_quat)
+
+        if self._lidar is not None:
+            self._lidar.set_camera_pose(self._pose_state)
 
     def _read_camera(self, camera) -> np.ndarray:
         rgba = camera.get_rgba() if camera is not None else None

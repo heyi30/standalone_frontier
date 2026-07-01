@@ -552,7 +552,7 @@ def run() -> int:
         from omni.isaac.core.utils.stage import open_stage
         from i2o2i_nav.sim.isaac.camera import CameraAction, CameraPose, apply_camera_action
         from i2o2i_nav.sim.isaac.lidar import (
-            CameraBoundPhysXLidar,
+            CameraBoundRaycastLidar,
             load_lidar_visualization_config,
             render_lidar_scan_opencv,
         )
@@ -582,7 +582,7 @@ def run() -> int:
         )
         push_camera_pose(camera, pose)
 
-        lidar = CameraBoundPhysXLidar.from_config_file()
+        lidar = CameraBoundRaycastLidar.from_config_file()
         lidar_viz_config = load_lidar_visualization_config()
         lidar_viz_enabled = bool(lidar_viz_config.enabled)
         if lidar_viz_enabled:
@@ -600,8 +600,8 @@ def run() -> int:
                 camera_yaw_deg=pose.yaw,
             )
             print(
-                "[viewer] PhysX 2D LiDAR enabled "
-                f"prim={lidar.prim_path} mount_z=-{lidar.config.mount_height_m:.3f}m "
+                "[viewer] Raycast 2D LiDAR enabled "
+                f"label={lidar.prim_path} mount_z=-{lidar.config.mount_height_m:.3f}m "
                 f"range=[{lidar.config.min_range_m:.3f},{lidar.config.max_range_m:.3f}]m "
                 f"density={lidar.config.density} freq={lidar.config.frequency_hz:.3f}Hz "
                 f"opencv_viz={lidar_viz_enabled}"
@@ -610,8 +610,7 @@ def run() -> int:
             lidar = None
             lidar_viz_enabled = False
 
-        # RotatingLidarPhysX only produces populated range buffers on rendered steps.
-        render_step = (not bool(sim_config["headless"])) or lidar is not None
+        render_step = not bool(sim_config["headless"])
         world.reset()
         pose.set_pose(pose.x, pose.y, pose.z, pose.roll, pose.pitch, pose.yaw)
         push_camera_pose(camera, pose)
