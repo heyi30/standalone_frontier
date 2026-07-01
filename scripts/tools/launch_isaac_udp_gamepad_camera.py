@@ -267,8 +267,6 @@ def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -
         "active_gpu": gpu_id,
         "width": int(width),
         "height": int(height),
-        "window_width": int(width),
-        "window_height": int(height),
     }
     return SimulationApp(launch_config)
 
