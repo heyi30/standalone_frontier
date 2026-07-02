@@ -300,7 +300,7 @@ bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 
 在 IsaacSim task config 中设置 `enable_lidar: true` 后，`IsaacSimEnv` 会把 raycast LiDAR 绑定到 front camera pose 下方，并在 observation metadata 中写入轻量 `lidar` summary。完整数据通过 `IsaacSimSimulator.get_lidar_data()`、`IsaacSimEnv.get_lidar_data()` 或 `CameraBoundRaycastLidar.get_lidar_data()` 获取，开关接口为 `enable_lidar()` / `disable_lidar()`。
 
-`scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 raycast 2D LiDAR，并把扫描结果送入 frontier mapper；`+x/front` 为前向，`+y/left` 为左向。
+`scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 raycast 2D LiDAR，并把扫描结果送入 frontier mapper；`+x/front` 为前向，`+y/left` 为左向。C++ frontier mapper 会按传入 odom 的 `z` 自动分层建图，固定每 `0.5m` 一层、`0.2m` 死区，进入新高度层时自动 reset。
 
 ### 9. 单元测试
 
