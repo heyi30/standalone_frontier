@@ -9,12 +9,15 @@ warmup_steps: 5
 env_kind: outdoor
 camera:
   front_yaw_deg: 0.0
+  back_yaw_deg: 180.0
+  left_yaw_deg: 90.0
+  right_yaw_deg: -90.0
   pitch_deg: 0.0
   height_m: 1.5
   width: 640
   height: 480
   hfov_deg: 90
-  single_view: true
+  single_view: false
 udp_gamepad_camera:
   udp:
     bind_host: 0.0.0.0

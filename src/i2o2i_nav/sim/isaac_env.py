@@ -39,6 +39,9 @@ class IsaacSimSimulator(BaseSimulator):
     def reset(self, episode_config: Dict[str, Any]) -> Observation:
         camera_cfg = CameraRig(
             front_yaw_deg=float(self.config.get("camera", {}).get("front_yaw_deg", 0.0)),
+            back_yaw_deg=float(self.config.get("camera", {}).get("back_yaw_deg", 180.0)),
+            left_yaw_deg=float(self.config.get("camera", {}).get("left_yaw_deg", 90.0)),
+            right_yaw_deg=float(self.config.get("camera", {}).get("right_yaw_deg", -90.0)),
             pitch_deg=float(self.config.get("camera", {}).get("pitch_deg", 0.0)),
             height_m=float(self.config.get("camera", {}).get("height_m", 1.5)),
             width=int(self.config.get("camera", {}).get("width", 640)),
