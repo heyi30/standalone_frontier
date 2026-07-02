@@ -683,9 +683,6 @@ def run() -> int:
         print("[viewer] Controls: left stick move/strafe, right stick X yaw, LB down, RB up")
         if float(control_config["lt_multiplier"]) != 1.0 or float(control_config["rt_multiplier"]) != 1.0:
             print("[viewer] LT/RT speed multipliers enabled")
-        if frontier is not None:
-            print(f"[frontier] enabled output={frontier.output_path}")
-
         target_dt = 1.0 / max(float(viewer_config["tick_hz"]), 1.0)
         last_time = time.monotonic()
         last_print = 0.0
@@ -762,18 +759,7 @@ def run() -> int:
                 )
                 if frontier is not None and frontier_result is not None:
                     save_frontier_grid_png(frontier_result, frontier.output_path, frontier.image_scale)
-                    debug_paths = save_frontier_debug_masks(frontier_result, frontier)
-                    metadata = getattr(frontier_result, "metadata", {})
-                    print(
-                        f"[frontier] grid={frontier.output_path} "
-                        f"raw={debug_paths['raw']} "
-                        f"occupied={debug_paths['occupied']} "
-                        f"reachable={debug_paths['reachable']} "
-                        f"counts=unknown:{metadata.get('unknown_count', 0)} "
-                        f"free:{metadata.get('free_count', 0)} "
-                        f"occ:{metadata.get('occupied_count', 0)} "
-                        f"frontiers={json.dumps(frontier_result.frontiers, ensure_ascii=False)}"
-                    )
+                    save_frontier_debug_masks(frontier_result, frontier)
                 last_print = loop_start
 
             sleep_s = target_dt - (time.monotonic() - loop_start)
