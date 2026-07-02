@@ -40,6 +40,7 @@ udp_gamepad_camera:
     min_boundary_length_px: 20
     reset_each_update: false
     output_path: out/frontier_grid.png
+    debug_output_dir: out/frontier_debug
     image_scale: 1
   tick_hz: 60.0
   print_every: 1.0
