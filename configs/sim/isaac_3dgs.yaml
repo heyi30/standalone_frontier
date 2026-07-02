@@ -38,8 +38,8 @@ udp_gamepad_camera:
     width: 1024
     height: 1024
     meters_per_pixel: 0.1
-    robot_radius_m: 0.25
-    endpoint_inflation_radius_m: 0.25
+    robot_radius_m: 0.20
+    endpoint_inflation_radius_m: 0.20
     ray_endpoint_clearance_m: 0.1
     log_odds_hit: 0.85
     log_odds_miss: -0.2

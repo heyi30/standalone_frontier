@@ -1,5 +1,5 @@
 udp_gamepad_camera:
   collision:
     enabled: true
-    radius_m: 0.025
+    radius_m: 0.20
     skin_m: 0.005
