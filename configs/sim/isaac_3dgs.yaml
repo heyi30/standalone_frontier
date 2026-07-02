@@ -35,6 +35,20 @@ udp_gamepad_camera:
     width: 1024
     height: 1024
     meters_per_pixel: 0.1
+    robot_radius_m: 0.25
+    endpoint_inflation_radius_m: 0.25
+    ray_endpoint_clearance_m: 0.1
+    log_odds_hit: 0.85
+    log_odds_miss: -0.2
+    log_odds_min: -4.0
+    log_odds_max: 4.0
+    occupied_log_odds_threshold: 1.2
+    free_log_odds_threshold: -0.35
+    median_filter_radius: 1
+    outlier_jump_m: 0.75
+    morph_close_radius_m: 0.1
+    morph_open_radius_m: 0.1
+    reachable_erosion_radius_m: 0.0
     min_frontier_distance_m: 0.5
     max_frontier_distance_m: 20.0
     min_boundary_length_px: 20

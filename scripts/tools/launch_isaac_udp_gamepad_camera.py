@@ -19,7 +19,6 @@ import math
 import socket
 import sys
 import time
-from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -96,17 +95,6 @@ class FrontierRuntime:
     debug_output_dir: Path
     reset_each_update: bool
     image_scale: int
-    width: int
-    height: int
-    meters_per_pixel: float
-    origin_x: float
-    origin_y: float
-    robot_radius_m: float
-    obstacle_radius_m: float
-    lidar_y_positive_is_left: bool
-    raw_obstacle_mask: Any | None = None
-    dilated_obstacle_mask: Any | None = None
-    reachable_mask: Any | None = None
 
 
 def _clamp(value: Any, low: float, high: float, default: float = 0.0) -> float:
@@ -414,6 +402,19 @@ def create_frontier_runtime(config: dict[str, Any] | None) -> FrontierRuntime | 
             min_frontier_distance_m=float(config.get("min_frontier_distance_m", 0.5)),
             max_frontier_distance_m=float(config.get("max_frontier_distance_m", 20.0)),
             min_boundary_length_px=int(config.get("min_boundary_length_px", 20)),
+            log_odds_hit=float(config.get("log_odds_hit", 0.85)),
+            log_odds_miss=float(config.get("log_odds_miss", -0.20)),
+            log_odds_min=float(config.get("log_odds_min", -4.0)),
+            log_odds_max=float(config.get("log_odds_max", 4.0)),
+            occupied_log_odds_threshold=float(config.get("occupied_log_odds_threshold", 1.20)),
+            free_log_odds_threshold=float(config.get("free_log_odds_threshold", -0.35)),
+            endpoint_inflation_radius_m=float(config.get("endpoint_inflation_radius_m", robot_radius_m)),
+            ray_endpoint_clearance_m=float(config.get("ray_endpoint_clearance_m", 0.10)),
+            median_filter_radius=int(config.get("median_filter_radius", 1)),
+            outlier_jump_m=float(config.get("outlier_jump_m", 0.75)),
+            morph_close_radius_m=float(config.get("morph_close_radius_m", 0.10)),
+            morph_open_radius_m=float(config.get("morph_open_radius_m", 0.10)),
+            reachable_erosion_radius_m=float(config.get("reachable_erosion_radius_m", 0.0)),
             lib_path=config.get("lib_path"),
         )
     except FileNotFoundError as exc:
@@ -427,111 +428,7 @@ def create_frontier_runtime(config: dict[str, Any] | None) -> FrontierRuntime | 
         debug_output_dir=_resolve_frontier_debug_dir(config.get("debug_output_dir"), output_path),
         reset_each_update=bool(config.get("reset_each_update", False)),
         image_scale=max(1, int(config.get("image_scale", 1))),
-        width=width,
-        height=height,
-        meters_per_pixel=meters_per_pixel,
-        origin_x=origin_x,
-        origin_y=origin_y,
-        robot_radius_m=robot_radius_m,
-        obstacle_radius_m=obstacle_radius_m,
-        lidar_y_positive_is_left=lidar_y_positive_is_left,
     )
-
-
-def _frontier_world_to_pixel(frontier: FrontierRuntime, world_x: float, world_y: float) -> tuple[int, int] | None:
-    col = math.floor(((world_x - frontier.origin_x) / frontier.meters_per_pixel) + float(frontier.width) * 0.5)
-    row = math.floor(((frontier.origin_y - world_y) / frontier.meters_per_pixel) + float(frontier.height) * 0.5)
-    if row < 0 or row >= frontier.height or col < 0 or col >= frontier.width:
-        return None
-    return int(row), int(col)
-
-
-def _frontier_lidar_point_to_world(frontier: FrontierRuntime, range_m: float, angle_rad: float, pose: Any) -> tuple[float, float]:
-    local_forward = float(range_m) * math.cos(angle_rad)
-    local_left = (1.0 if frontier.lidar_y_positive_is_left else -1.0) * float(range_m) * math.sin(angle_rad)
-    yaw = math.radians(float(pose.yaw))
-    c = math.cos(yaw)
-    s = math.sin(yaw)
-    return (
-        float(pose.x) + c * local_forward - s * local_left,
-        float(pose.y) + s * local_forward + c * local_left,
-    )
-
-
-def _set_mask_disk(mask: Any, row: int, col: int, radius_m: float, value: int, meters_per_pixel: float) -> None:
-    radius_px = max(0, int(math.ceil(float(radius_m) / float(meters_per_pixel))))
-    for dr in range(-radius_px, radius_px + 1):
-        for dc in range(-radius_px, radius_px + 1):
-            if dr * dr + dc * dc > radius_px * radius_px:
-                continue
-            mask_row = row + dr
-            mask_col = col + dc
-            if 0 <= mask_row < mask.shape[0] and 0 <= mask_col < mask.shape[1]:
-                mask[mask_row, mask_col] = value
-
-
-def _reachable_component(obstacle_mask: Any, start: tuple[int, int]) -> Any:
-    import numpy as np
-
-    reachable = np.zeros_like(obstacle_mask, dtype=np.uint8)
-    start_row, start_col = start
-    if obstacle_mask[start_row, start_col] != 0:
-        return reachable
-
-    pending: deque[tuple[int, int]] = deque([(start_row, start_col)])
-    reachable[start_row, start_col] = 1
-    height, width = obstacle_mask.shape
-    while pending:
-        row, col = pending.popleft()
-        for next_row, next_col in ((row - 1, col), (row + 1, col), (row, col - 1), (row, col + 1)):
-            if next_row < 0 or next_row >= height or next_col < 0 or next_col >= width:
-                continue
-            if reachable[next_row, next_col] != 0 or obstacle_mask[next_row, next_col] != 0:
-                continue
-            reachable[next_row, next_col] = 1
-            pending.append((next_row, next_col))
-    return reachable
-
-
-def update_frontier_debug_masks(frontier: FrontierRuntime, ranges_array: Any, pose: Any, lidar_config: Any) -> None:
-    import numpy as np
-
-    if frontier.raw_obstacle_mask is None or frontier.raw_obstacle_mask.shape != (frontier.height, frontier.width):
-        frontier.raw_obstacle_mask = np.zeros((frontier.height, frontier.width), dtype=np.uint8)
-    if frontier.reset_each_update:
-        frontier.raw_obstacle_mask.fill(0)
-
-    range_min = float(lidar_config.min_range_m)
-    range_max = float(lidar_config.max_range_m)
-    angle_increment = math.radians(float(lidar_config.horizontal_fov_deg)) / float(ranges_array.size)
-    for index, raw_range in enumerate(ranges_array):
-        distance = float(raw_range)
-        if not math.isfinite(distance) or distance < range_min or distance >= range_max:
-            continue
-        world_x, world_y = _frontier_lidar_point_to_world(frontier, distance, angle_increment * float(index), pose)
-        pixel = _frontier_world_to_pixel(frontier, world_x, world_y)
-        if pixel is None:
-            continue
-        frontier.raw_obstacle_mask[pixel[0], pixel[1]] = 1
-
-    frontier.dilated_obstacle_mask = np.zeros_like(frontier.raw_obstacle_mask, dtype=np.uint8)
-    raw_rows, raw_cols = np.nonzero(frontier.raw_obstacle_mask)
-    for row, col in zip(raw_rows.tolist(), raw_cols.tolist()):
-        _set_mask_disk(frontier.dilated_obstacle_mask, row, col, frontier.obstacle_radius_m, 1, frontier.meters_per_pixel)
-
-    agent_pixel = _frontier_world_to_pixel(frontier, float(pose.x), float(pose.y))
-    if agent_pixel is None:
-        frontier.reachable_mask = np.zeros_like(frontier.raw_obstacle_mask, dtype=np.uint8)
-        return
-    _set_mask_disk(
-        frontier.dilated_obstacle_mask,
-        agent_pixel[0],
-        agent_pixel[1],
-        frontier.robot_radius_m,
-        0,
-        frontier.meters_per_pixel,
-    )
-    frontier.reachable_mask = _reachable_component(frontier.dilated_obstacle_mask, agent_pixel)
 
 
 def update_frontier_from_scan(frontier: FrontierRuntime, scan: Any, pose: Any, lidar_config: Any) -> Any | None:
@@ -547,11 +444,9 @@ def update_frontier_from_scan(frontier: FrontierRuntime, scan: Any, pose: Any, l
 
     range_min = float(lidar_config.min_range_m)
     range_max = float(lidar_config.max_range_m)
-    update_ranges = np.where(ranges_array >= range_min, ranges_array, np.inf)
-    update_frontier_debug_masks(frontier, ranges_array, pose, lidar_config)
     angle_increment = math.radians(float(lidar_config.horizontal_fov_deg)) / float(ranges_array.size)
     return frontier.mapper.update(
-        ranges=update_ranges,
+        ranges=ranges_array,
         angle_min=0.0,
         angle_increment=angle_increment,
         range_min=range_min,
@@ -617,22 +512,23 @@ def save_frontier_grid_png(result: Any, output_path: Path, scale: int = 1) -> No
     _write_rgb_png(image, output_path)
 
 
-def save_frontier_debug_masks(frontier: FrontierRuntime) -> dict[str, Path]:
+def save_frontier_debug_masks(result: Any, frontier: FrontierRuntime) -> dict[str, Path]:
     import numpy as np
 
     outputs = {
-        "raw": frontier.debug_output_dir / "raw_obstacles.png",
-        "dilated": frontier.debug_output_dir / "dilated_obstacles.png",
-        "reachable": frontier.debug_output_dir / "reachable_component.png",
+        "raw": frontier.debug_output_dir / "raw_hits.png",
+        "occupied": frontier.debug_output_dir / "occupied_obstacles.png",
+        "reachable": frontier.debug_output_dir / "reachable_free.png",
     }
+    layers = getattr(result, "layers", {})
     masks = {
-        "raw": frontier.raw_obstacle_mask,
-        "dilated": frontier.dilated_obstacle_mask,
-        "reachable": frontier.reachable_mask,
+        "raw": layers.get("raw_hits"),
+        "occupied": layers.get("occupied"),
+        "reachable": layers.get("reachable_free"),
     }
     colors = {
         "raw": np.array([255, 80, 80], dtype=np.uint8),
-        "dilated": np.array([255, 170, 40], dtype=np.uint8),
+        "occupied": np.array([255, 170, 40], dtype=np.uint8),
         "reachable": np.array([80, 220, 120], dtype=np.uint8),
     }
     for name, mask in masks.items():
@@ -866,12 +762,16 @@ def run() -> int:
                 )
                 if frontier is not None and frontier_result is not None:
                     save_frontier_grid_png(frontier_result, frontier.output_path, frontier.image_scale)
-                    debug_paths = save_frontier_debug_masks(frontier)
+                    debug_paths = save_frontier_debug_masks(frontier_result, frontier)
+                    metadata = getattr(frontier_result, "metadata", {})
                     print(
                         f"[frontier] grid={frontier.output_path} "
                         f"raw={debug_paths['raw']} "
-                        f"dilated={debug_paths['dilated']} "
+                        f"occupied={debug_paths['occupied']} "
                         f"reachable={debug_paths['reachable']} "
+                        f"counts=unknown:{metadata.get('unknown_count', 0)} "
+                        f"free:{metadata.get('free_count', 0)} "
+                        f"occ:{metadata.get('occupied_count', 0)} "
                         f"frontiers={json.dumps(frontier_result.frontiers, ensure_ascii=False)}"
                     )
                 last_print = loop_start
