@@ -11,7 +11,7 @@ camera_bound_2d_lidar:
 
   # Raycast valid range in meters.
   min_range_m: 0.05
-  max_range_m: 30.0
+  max_range_m: 15.0
 
   # If true, point_cloud frames are appended until clear_accumulated() is called.
   accumulate: false
