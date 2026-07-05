@@ -10,11 +10,11 @@ from i2o2i_nav.common.types import (
     FailureType,
     LocationState,
     Observation,
-    SkillResponse,
+    PolicyResponse,
     TransitionVerdict,
     WorkflowPhase,
 )
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 
 
 class TransitionVerifier:
@@ -75,7 +75,7 @@ class TransitionVerifier:
         workflow: WorkflowPhase,
         observation: Observation,
         location_state: LocationState,
-        skill_response: SkillResponse,
+        skill_response: PolicyResponse,
         context: Optional[Dict[str, Any]] = None,
     ) -> TransitionVerdict:
         missing: List[str] = []
@@ -206,7 +206,7 @@ class TransitionVerifier:
         return True, f"reached target floor {target_floor} indoors"
 
     def _is_exit_completed(
-        self, location_state: LocationState, skill_response: SkillResponse
+        self, location_state: LocationState, skill_response: PolicyResponse
     ) -> tuple[bool, str]:
         if location_state.domain_state == DomainState.OUTDOOR and location_state.confidence >= self.outdoor_min_confidence:
             return True, "outdoor domain confirmed"

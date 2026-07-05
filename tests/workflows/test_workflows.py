@@ -9,10 +9,10 @@ import yaml
 
 from i2o2i_nav.common.types import DomainState, WorkflowPhase
 from i2o2i_nav.control.local_controller import LocalController
-from i2o2i_nav.coordinator.location_state.rule import RuleLocationStateEstimator
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.location_state.rule import RuleLocationStateEstimator
+from i2o2i_nav.tools.memory import LongHorizonMemory
 from i2o2i_nav.sim.mock import MockSimulator
-from i2o2i_nav.skills.adapters.mock import MockSkill
+from i2o2i_nav.policy.adapters.mock import MockPolicy
 from i2o2i_nav.workflows.exit_nav import ExitNavWorkflow
 from i2o2i_nav.workflows.outdoor_route import OutdoorRouteWorkflow
 
@@ -34,7 +34,7 @@ def test_exitnav_workflow():
         }
     )
 
-    skill = MockSkill({"name": "mock", "mode": "discrete", "stop_distance": 0.3})
+    skill = MockPolicy({"name": "mock", "mode": "discrete", "stop_distance": 0.3})
     workflow = ExitNavWorkflow(
         {"instruction": "Find the exit and leave the building.", "target_xy": [6.5, 2.5]},
         skill,
@@ -85,7 +85,7 @@ def test_outdoor_route_workflow():
 
     route = task_config.get("route", [])
     assert len(route) >= 1
-    skill = MockSkill({"name": "mock", "mode": "waypoint", "stop_distance": 0.3})
+    skill = MockPolicy({"name": "mock", "mode": "waypoint", "stop_distance": 0.3})
     workflow = OutdoorRouteWorkflow(
         {
             "instruction": "Follow the outdoor route to the target building.",

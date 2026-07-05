@@ -11,12 +11,12 @@ from i2o2i_nav.common.types import (
     FailureType,
     LocationState,
     Observation,
-    SkillRequest,
+    PolicyRequest,
     WorkflowResult,
 )
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.skills.base import BaseSkill
-from i2o2i_nav.skills.route_segment_provider import RouteSegmentProvider
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.policy.base import BasePolicy
+from i2o2i_nav.policy.route_segment_provider import RouteSegmentProvider
 from i2o2i_nav.workflows.base import Workflow
 
 
@@ -25,7 +25,7 @@ class OutdoorRouteWorkflow(Workflow):
 
     name = "outdoor_route"
 
-    def __init__(self, config: Dict[str, Any], skill: BaseSkill):
+    def __init__(self, config: Dict[str, Any], skill: BasePolicy):
         super().__init__(config, skill)
         self.instruction = config.get("instruction", "Follow the outdoor route to the target building.")
         self.route: List[Tuple[float, float]] = [tuple(float(c) for c in node) for node in config.get("route", [])]
@@ -65,7 +65,7 @@ class OutdoorRouteWorkflow(Workflow):
                 completion_candidate=False,
             )
 
-        request = SkillRequest(
+        request = PolicyRequest(
             instruction=self.instruction,
             observation=observation,
             location_state=location_state,

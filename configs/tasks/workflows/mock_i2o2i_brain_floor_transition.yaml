@@ -71,7 +71,7 @@ workflows:
   outdoor_route:
     instruction: "沿着室外路线前往目标建筑。"
 coordinator:
-  skill_router:
+  policy_router:
     workflow_plan:
       - floor_transition
       - exit_nav

@@ -9,11 +9,11 @@ from i2o2i_nav.common.types import (
     FailureType,
     LocationState,
     Observation,
-    SkillRequest,
+    PolicyRequest,
     WorkflowResult,
 )
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.policy.base import BasePolicy
 from i2o2i_nav.workflows.base import Workflow
 
 
@@ -22,7 +22,7 @@ class FloorTransitionWorkflow(Workflow):
 
     name = "floor_transition"
 
-    def __init__(self, config: Dict[str, Any], skill: BaseSkill):
+    def __init__(self, config: Dict[str, Any], skill: BasePolicy):
         super().__init__(config, skill)
         self.instruction = config.get(
             "instruction",
@@ -46,7 +46,7 @@ class FloorTransitionWorkflow(Workflow):
         memory: LongHorizonMemory,
         route_progress: float = 0.0,
     ) -> WorkflowResult:
-        request = SkillRequest(
+        request = PolicyRequest(
             instruction=self.instruction,
             observation=observation,
             location_state=location_state,

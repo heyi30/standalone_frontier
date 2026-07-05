@@ -76,7 +76,7 @@ def _make_floor_transition_task_config() -> dict:
             "outdoor_route": {"instruction": "Follow the outdoor route to the target building."},
         },
         "coordinator": {
-            "skill_router": {
+            "policy_router": {
                 "workflow_plan": ["floor_transition", "exit_nav", "outdoor_route"],
                 "floor_transition_skill": "mock",
                 "exit_nav_skill": "mock",

@@ -7,7 +7,7 @@ from typing import Optional
 
 from i2o2i_nav.common.planning_types import GroundedGoal, TaskPlan
 from i2o2i_nav.common.types import LocationState
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 
 
 class TaskDecomposerProtocol(ABC):

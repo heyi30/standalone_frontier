@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from i2o2i_nav.common.types import FailureType, LocationState, Pose
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 
 
 def test_memory_rejects_failed_portal():

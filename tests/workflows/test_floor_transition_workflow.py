@@ -8,11 +8,11 @@ import yaml
 
 from i2o2i_nav.common.types import DomainState, WorkflowPhase, WorkflowResult
 from i2o2i_nav.control.local_controller import LocalController
-from i2o2i_nav.coordinator.location_state.rule import RuleLocationStateEstimator
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.coordinator.transition_verifier import TransitionVerifier
+from i2o2i_nav.tools.location_state.rule import RuleLocationStateEstimator
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.tools.transition_verifier import TransitionVerifier
 from i2o2i_nav.sim.mock import MockSimulator
-from i2o2i_nav.skills.adapters.mock import MockSkill
+from i2o2i_nav.policy.adapters.mock import MockPolicy
 from i2o2i_nav.workflows.floor_transition import FloorTransitionWorkflow
 
 
@@ -59,7 +59,7 @@ def test_floor_transition_workflow():
     sim = MockSimulator(sim_config)
     obs = sim.reset({"scene_id": "mock_floor_transition", "start_pose": {"x": 2.0, "y": 8.0, "yaw": -1.5708}})
 
-    skill = MockSkill({"name": "mock", "mode": "discrete", "stop_distance": 0.3})
+    skill = MockPolicy({"name": "mock", "mode": "discrete", "stop_distance": 0.3})
     workflow = FloorTransitionWorkflow(
         {"instruction": "Go downstairs to the first floor.", "target_floor": "1F", "target_xy": [2.5, 5.5]},
         skill,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from i2o2i_nav.common.types import ControlCommand, FailureType, LocationState, Pose
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 
 
 class RecoveryManager:

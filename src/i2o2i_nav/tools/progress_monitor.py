@@ -6,7 +6,7 @@ import math
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from i2o2i_nav.common.types import ControlCommand, FailureType, Observation, SkillResponse
+from i2o2i_nav.common.types import ControlCommand, FailureType, Observation, PolicyResponse
 
 
 class ProgressMonitor:
@@ -29,7 +29,7 @@ class ProgressMonitor:
         self,
         step: int,
         observation: Observation,
-        response: SkillResponse,
+        response: PolicyResponse,
         command: ControlCommand,
     ) -> List[Dict[str, Any]]:
         self._warnings.clear()

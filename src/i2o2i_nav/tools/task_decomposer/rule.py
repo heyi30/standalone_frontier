@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.planning_types import GroundedGoal, SubTask, TaskPlan
 from i2o2i_nav.common.types import BuildingState, DomainState, LocationState, WorkflowPhase
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 from .base import TaskDecomposerProtocol
 
 
@@ -29,7 +29,7 @@ class RuleTaskDecomposer(TaskDecomposerProtocol):
     def __init__(self, config: Dict[str, Any]):
         self.config = config
         self.scene_metadata = config.get("scene_metadata", {})
-        self.skill_preferences = config.get("skill_preferences", {
+        self.policy_preferences = config.get("policy_preferences", {
             "floor_transition": "uninavid",
             "exit_nav": "uninavid",
             "outdoor_route": "socialnav",
@@ -256,13 +256,13 @@ class RuleTaskDecomposer(TaskDecomposerProtocol):
         target: GroundedGoal,
     ) -> SubTask:
         phase_name = phase.value
-        preferred_skill = self.skill_preferences.get(phase_name, "uninavid")
+        preferred_policy = self.policy_preferences.get(phase_name, "uninavid")
         return SubTask(
             subtask_id=f"subtask_{index:03d}_{phase_name}",
             workflow_phase=phase,
             instruction=instruction,
             target=target,
-            preferred_skill=preferred_skill,
+            preferred_policy=preferred_policy,
             preconditions=[f"can_enter_{phase_name}"],
             completion_criteria=[f"verifier_confirms_{phase_name}"],
             required_evidence=["location_state"],

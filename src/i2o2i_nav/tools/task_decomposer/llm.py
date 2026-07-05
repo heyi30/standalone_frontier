@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.planning_types import GroundedGoal, SubTask, TaskPlan
 from i2o2i_nav.common.types import LocationState, WorkflowPhase
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 from .base import TaskDecomposerProtocol
 from i2o2i_nav.llm.factory import create_llm_client
 from i2o2i_nav.llm.image_utils import redact_image_base64
@@ -49,7 +49,7 @@ Respond with a single JSON object:
       "target_type": "poi" | "building" | "floor" | "coords" | "",
       "target": "<target name>",
       "target_xy": [x, y] or null,
-      "preferred_skill": "uninavid" | "socialnav" | "omninav" | "",
+      "preferred_policy": "uninavid" | "socialnav" | "omninav" | "",
       "instruction": "<concise subtask instruction>",
       "confidence": 0.0 - 1.0,
       "rationale": "<why this subtask is needed>"
@@ -78,7 +78,7 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
         self.min_goal_confidence = float(self.validation.get("min_goal_confidence", 0.35))
         self.min_plan_confidence = float(self.validation.get("min_plan_confidence", 0.35))
 
-        self.skill_preferences = config.get("skill_preferences", {
+        self.policy_preferences = config.get("policy_preferences", {
             "floor_transition": "uninavid",
             "exit_nav": "uninavid",
             "outdoor_route": "socialnav",
@@ -253,13 +253,13 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
             evidence={"rationale": item.get("rationale", "")},
         )
 
-        preferred_skill = item.get("preferred_skill") or self.skill_preferences.get(phase_value, "uninavid")
+        preferred_policy = item.get("preferred_policy") or self.policy_preferences.get(phase_value, "uninavid")
         return SubTask(
             subtask_id=f"subtask_{index:03d}_{phase_value}",
             workflow_phase=phase,
             instruction=item["instruction"],
             target=target,
-            preferred_skill=preferred_skill,
+            preferred_policy=preferred_policy,
             preconditions=[f"can_enter_{phase_value}"],
             completion_criteria=[f"verifier_confirms_{phase_value}"],
             required_evidence=["location_state"],
@@ -275,7 +275,7 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
     ) -> GroundedGoal:
         from .rule import RuleTaskDecomposer
 
-        rule = RuleTaskDecomposer({"scene_metadata": context, "skill_preferences": self.skill_preferences})
+        rule = RuleTaskDecomposer({"scene_metadata": context, "policy_preferences": self.policy_preferences})
         goal = rule.resolve_goal(instruction, location_state, context)
         goal.evidence["source"] = "llm_fallback_rule"
         goal.evidence["llm_error"] = error
@@ -292,7 +292,7 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
         from .rule import RuleTaskDecomposer
 
         context = self.config.get("scene_metadata", {})
-        rule = RuleTaskDecomposer({"scene_metadata": context, "skill_preferences": self.skill_preferences})
+        rule = RuleTaskDecomposer({"scene_metadata": context, "policy_preferences": self.policy_preferences})
         plan = rule.decompose(instruction, location_state, grounded_goal)
         plan.rationale = f"LLM fallback to rule: {error}"
         if plan.evidence is None:

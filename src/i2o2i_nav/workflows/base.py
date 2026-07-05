@@ -5,9 +5,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
-from i2o2i_nav.common.types import FailureType, LocationState, Observation, SkillRequest, WorkflowResult
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.common.types import FailureType, LocationState, Observation, PolicyRequest, WorkflowResult
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.policy.base import BasePolicy
 
 
 class Workflow(ABC):
@@ -15,7 +15,7 @@ class Workflow(ABC):
 
     name: str = "base"
 
-    def __init__(self, config: Dict[str, Any], skill: BaseSkill):
+    def __init__(self, config: Dict[str, Any], skill: BasePolicy):
         self.config = config
         self.skill = skill
 

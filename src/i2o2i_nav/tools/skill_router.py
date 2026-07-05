@@ -5,16 +5,16 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from i2o2i_nav.common.types import LocationState, WorkflowPhase
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 
 
-class SkillRouter:
+class PolicyRouter:
     """Rule-based router."""
 
     def __init__(self, config: Dict[str, Any]):
         self.config = config
         self.default_plan = config.get("workflow_plan", ["exit_nav", "outdoor_route"])
-        self.workflow_to_skill = {
+        self.workflow_to_policy = {
             "floor_transition": config.get("floor_transition_skill", "uninavid"),
             "exit_nav": config.get("exit_nav_skill", "uninavid"),
             "outdoor_route": config.get("outdoor_route_skill", "socialnav"),
@@ -43,7 +43,7 @@ class SkillRouter:
         return current
 
     def select_skill(self, workflow: WorkflowPhase) -> Optional[str]:
-        return self.workflow_to_skill.get(workflow.value)
+        return self.workflow_to_policy.get(workflow.value)
 
     def is_terminal(self, workflow: WorkflowPhase) -> bool:
         return workflow == WorkflowPhase.DONE

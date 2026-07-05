@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from i2o2i_nav.common.types import ControlCommand, ControlMode, Pose, SkillResponse
+from i2o2i_nav.common.types import ControlCommand, ControlMode, Pose, PolicyResponse
 from i2o2i_nav.control.local_controller import LocalController
 
 
 def test_waypoint_command_emitted_for_waypoint_plan():
     ctrl = LocalController({})
     target = Pose(x=1.0, y=2.0, yaw=0.5)
-    response = SkillResponse(waypoint_plan=[target])
+    response = PolicyResponse(waypoint_plan=[target])
     cmd = ctrl.update(response)
     assert cmd.mode == ControlMode.WAYPOINT
     assert cmd.target_pose == target
@@ -20,7 +20,7 @@ def test_waypoint_command_emitted_for_waypoint_plan():
 def test_stop_is_not_task_success():
     """ControlCommand.stop is only a motion stop; success is decided elsewhere."""
     ctrl = LocalController({})
-    response = SkillResponse(stop=True)
+    response = PolicyResponse(stop=True)
     cmd = ctrl.update(response)
     assert cmd.mode == ControlMode.STOP
     assert cmd.stop is True
@@ -28,7 +28,7 @@ def test_stop_is_not_task_success():
 
 def test_service_error_returns_stop():
     ctrl = LocalController({})
-    response = SkillResponse(service_error="connection refused")
+    response = PolicyResponse(service_error="connection refused")
     cmd = ctrl.update(response)
     assert cmd.mode == ControlMode.STOP
     assert cmd.stop is True
@@ -37,7 +37,7 @@ def test_service_error_returns_stop():
 def test_waypoint_takes_priority_over_actions():
     ctrl = LocalController({})
     target = Pose(x=1.0, y=0.0, yaw=0.0)
-    response = SkillResponse(
+    response = PolicyResponse(
         waypoint_plan=[target],
         action_commands=["forward"],
     )
@@ -49,20 +49,20 @@ def test_waypoint_takes_priority_over_actions():
 def test_legacy_discrete_actions_map_to_velocity():
     ctrl = LocalController({"linear_speed": 1.0, "angular_speed": 0.5, "turn_sign": 1.0})
 
-    forward = ctrl.update(SkillResponse(action_commands=["forward"]))
+    forward = ctrl.update(PolicyResponse(action_commands=["forward"]))
     assert forward.mode == ControlMode.VELOCITY
     assert forward.v == pytest.approx(1.0)
     assert forward.w == pytest.approx(0.0)
 
-    left = ctrl.update(SkillResponse(action_commands=["left"]))
+    left = ctrl.update(PolicyResponse(action_commands=["left"]))
     assert left.mode == ControlMode.VELOCITY
     assert left.w == pytest.approx(0.5)
 
-    right = ctrl.update(SkillResponse(action_commands=["right"]))
+    right = ctrl.update(PolicyResponse(action_commands=["right"]))
     assert right.mode == ControlMode.VELOCITY
     assert right.w == pytest.approx(-0.5)
 
-    backward = ctrl.update(SkillResponse(action_commands=["backward"]))
+    backward = ctrl.update(PolicyResponse(action_commands=["backward"]))
     assert backward.mode == ControlMode.VELOCITY
     assert backward.v == pytest.approx(-1.0)
 
@@ -73,7 +73,7 @@ def test_explicit_physical_magnitude_maps_to_velocity():
         "max_linear_speed": 10.0,
         "max_angular_speed": 10.0,
     })
-    response = SkillResponse(action_commands=["forward"], action_magnitudes=[0.5])
+    response = PolicyResponse(action_commands=["forward"], action_magnitudes=[0.5])
     cmd = ctrl.update(response)
     assert cmd.mode == ControlMode.VELOCITY
     assert cmd.v == pytest.approx(5.0)
@@ -87,7 +87,7 @@ def test_explicit_physical_magnitude_for_rotation():
         "max_linear_speed": 10.0,
         "max_angular_speed": 10.0,
     })
-    response = SkillResponse(action_commands=["left"], action_magnitudes=[0.3])
+    response = PolicyResponse(action_commands=["left"], action_magnitudes=[0.3])
     cmd = ctrl.update(response)
     assert cmd.mode == ControlMode.VELOCITY
     assert cmd.w == pytest.approx(-3.0)
@@ -99,16 +99,16 @@ def test_physical_magnitude_clipped_by_max_speed():
         "max_linear_speed": 2.0,
         "max_angular_speed": 1.0,
     })
-    forward = ctrl.update(SkillResponse(action_commands=["forward"], action_magnitudes=[0.5]))
+    forward = ctrl.update(PolicyResponse(action_commands=["forward"], action_magnitudes=[0.5]))
     assert forward.v == pytest.approx(2.0)
 
-    left = ctrl.update(SkillResponse(action_commands=["left"], action_magnitudes=[0.3]))
+    left = ctrl.update(PolicyResponse(action_commands=["left"], action_magnitudes=[0.3]))
     assert left.w == pytest.approx(1.0)
 
 
 def test_mismatched_magnitude_length_falls_back_to_legacy():
     ctrl = LocalController({"linear_speed": 1.0, "angular_speed": 0.5})
-    response = SkillResponse(action_commands=["forward", "left"], action_magnitudes=[0.5])
+    response = PolicyResponse(action_commands=["forward", "left"], action_magnitudes=[0.5])
     cmd = ctrl.update(response)
     assert cmd.mode == ControlMode.VELOCITY
     # Legacy mapping because magnitude length != command length.
@@ -117,5 +117,5 @@ def test_mismatched_magnitude_length_falls_back_to_legacy():
 
 def test_unknown_discrete_action_returns_stop():
     ctrl = LocalController({})
-    cmd = ctrl.update(SkillResponse(action_commands=["jump"]))
+    cmd = ctrl.update(PolicyResponse(action_commands=["jump"]))
     assert cmd.mode == ControlMode.STOP

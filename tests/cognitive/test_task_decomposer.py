@@ -6,13 +6,13 @@ from typing import Any, Dict, List
 
 from i2o2i_nav.common.planning_types import GroundedGoal
 from i2o2i_nav.common.types import BuildingState, DomainState, LocationState, WorkflowPhase
-from i2o2i_nav.coordinator.task_decomposer import (
+from i2o2i_nav.tools.task_decomposer import (
     TaskDecomposerProtocol,
     create_task_decomposer,
 )
-from i2o2i_nav.coordinator.task_decomposer.hybrid import HybridTaskDecomposer
-from i2o2i_nav.coordinator.task_decomposer.llm import LLMTaskDecomposer
-from i2o2i_nav.coordinator.task_decomposer.rule import RuleTaskDecomposer
+from i2o2i_nav.tools.task_decomposer.hybrid import HybridTaskDecomposer
+from i2o2i_nav.tools.task_decomposer.llm import LLMTaskDecomposer
+from i2o2i_nav.tools.task_decomposer.rule import RuleTaskDecomposer
 from i2o2i_nav.llm.base import BaseLLMClient
 
 
@@ -135,7 +135,7 @@ def test_llm_resolve_goal_valid_json():
 
 
 def test_llm_decompose_valid_json():
-    response = '{"subtasks": [{"workflow_phase": "floor_transition", "target_type": "floor", "target": "1F", "target_xy": null, "preferred_skill": "uninavid", "instruction": "go to 1F", "confidence": 0.9, "rationale": "need exit floor"}]}'
+    response = '{"subtasks": [{"workflow_phase": "floor_transition", "target_type": "floor", "target": "1F", "target_xy": null, "preferred_policy": "uninavid", "instruction": "go to 1F", "confidence": 0.9, "rationale": "need exit floor"}]}'
     fake = FakeLLMClient([response])
     dec = LLMTaskDecomposer({"llm": {}})
     dec.client = fake

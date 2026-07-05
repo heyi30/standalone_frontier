@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 
 from i2o2i_nav.common.types import DomainState, LocationState, Observation, Pose
-from i2o2i_nav.coordinator.location_state import (
+from i2o2i_nav.tools.location_state import (
     LocationStateEstimatorProtocol,
     create_location_state_estimator,
 )
-from i2o2i_nav.coordinator.location_state.hybrid import HybridLocationStateEstimator
-from i2o2i_nav.coordinator.location_state.llm import LLMLocationStateEstimator
-from i2o2i_nav.coordinator.location_state.rule import RuleLocationStateEstimator
+from i2o2i_nav.tools.location_state.hybrid import HybridLocationStateEstimator
+from i2o2i_nav.tools.location_state.llm import LLMLocationStateEstimator
+from i2o2i_nav.tools.location_state.rule import RuleLocationStateEstimator
 from i2o2i_nav.llm.base import BaseLLMClient
 
 

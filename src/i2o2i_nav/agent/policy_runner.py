@@ -21,8 +21,8 @@ from i2o2i_nav.common.types import (
     FailureType,
     LocationState,
     Pose,
-    SkillRequest,
-    SkillResponse,
+    PolicyRequest,
+    PolicyResponse,
     WorkflowPhase,
 )
 from i2o2i_nav.control.local_controller import LocalController
@@ -33,15 +33,15 @@ from i2o2i_nav.recording.frame_recorder import FrameRecorder
 from i2o2i_nav.recording.video_recorder import VideoRecorder
 from i2o2i_nav.sim.base import BaseSimulator
 from i2o2i_nav.sim.factory import create_simulator
-from i2o2i_nav.skills.base import BaseSkill
-from i2o2i_nav.skills.registry import create_skill
+from i2o2i_nav.policy.base import BasePolicy
+from i2o2i_nav.policy.registry import create_policy
 
 
-logger = get_logger("agent.skill_runner")
+logger = get_logger("agent.policy_runner")
 
 
-class SkillRunner:
-    """Run a single episode with a skill and a simulator."""
+class PolicyRunner:
+    """Run a single episode with a policy and a simulator."""
 
     def __init__(self, task_config: Dict[str, Any], out_dir: Path):
         self.task_config = task_config
@@ -54,7 +54,7 @@ class SkillRunner:
         video_fps = float(runner_cfg.get("video_fps", 10.0))
         self.video_recorder = VideoRecorder(self.out_dir, fps=int(round(video_fps)))
         self.sim: Optional[BaseSimulator] = None
-        self.skill: Optional[BaseSkill] = None
+        self.skill: Optional[BasePolicy] = None
         self.controller = LocalController(task_config.get("controller", {}))
         self.summary = EpisodeSummary(episode_id=self.episode_id)
         self.frame_paths: list[Path] = []
@@ -64,7 +64,7 @@ class SkillRunner:
         sim_config = self.task_config.get("sim", {"backend": "mock"})
         self.sim = create_simulator(sim_config)
         skill_config = self.task_config.get("skill", {"name": "mock"})
-        self.skill = create_skill(skill_config["name"], skill_config)
+        self.skill = create_policy(skill_config["name"], skill_config)
         self.skill.reset()
 
     def run(self, max_steps: int = 100) -> EpisodeSummary:
@@ -87,7 +87,7 @@ class SkillRunner:
 
         target_xy = self._resolve_target_xy()
         logger.info(
-            f"SkillRunner target_xy={target_xy} "
+            f"PolicyRunner target_xy={target_xy} "
             f"(target_xy={self.task_config.get('target_xy')}, "
             f"target_pose={self.task_config.get('target_pose')}, "
             f"goal_xyz={self.task_config.get('goal_xyz')})"
@@ -98,7 +98,7 @@ class SkillRunner:
             self.summary.num_steps = step + 1
             self.recorder.log_step_start(step, obs)
 
-            request = SkillRequest(
+            request = PolicyRequest(
                 instruction=instruction,
                 observation=obs.copy(),
                 location_state=location_state,
@@ -152,7 +152,7 @@ class SkillRunner:
             self.summary.failure_type = FailureType.TIMEOUT
 
         logger.info(
-            f"SkillRunner finished: success={self.summary.success}, "
+            f"PolicyRunner finished: success={self.summary.success}, "
             f"failure_type={self.summary.failure_type.value}, "
             f"num_steps={self.summary.num_steps}, "
             f"num_skill_calls={self.summary.num_skill_calls}"

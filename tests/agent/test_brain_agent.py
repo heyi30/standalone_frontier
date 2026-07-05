@@ -10,7 +10,7 @@ import numpy as np
 from i2o2i_nav.agent.brain_agent import BrainAgent
 from i2o2i_nav.common.planning_types import ExecutiveAction, GroundedGoal, SubTask, TaskPlan
 from i2o2i_nav.common.types import LocationState, Observation, Pose, WorkflowPhase
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 
 
 class FakeLLMClient:
@@ -121,7 +121,7 @@ def test_decide_next_starts_subtask_after_plan():
             workflow_phase=WorkflowPhase.FLOOR_TRANSITION,
             instruction="go to 1F",
             target=GroundedGoal(target_name="1F"),
-            preferred_skill="uninavid",
+            preferred_policy="uninavid",
         )],
     )
     obs = Observation(rgb_front=np.zeros((10, 10, 3), dtype=np.uint8), pose=Pose(0, 0, 0), step=2)

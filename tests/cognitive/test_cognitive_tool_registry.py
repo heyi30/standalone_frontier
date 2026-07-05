@@ -6,16 +6,16 @@ import numpy as np
 import pytest
 
 from i2o2i_nav.common.planning_types import CognitiveToolCall, GroundedGoal
-from i2o2i_nav.common.types import DomainState, LocationState, Observation, Pose, SkillResponse, WorkflowPhase
-from i2o2i_nav.coordinator.cognitive_tools import CognitiveToolRegistry
-from i2o2i_nav.coordinator.location_state import create_location_state_estimator
-from i2o2i_nav.coordinator.location_state.rule import RuleLocationStateEstimator
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.coordinator.progress_monitor import ProgressMonitor
-from i2o2i_nav.coordinator.recovery import RecoveryManager
-from i2o2i_nav.coordinator.task_decomposer import create_task_decomposer
-from i2o2i_nav.coordinator.task_decomposer.rule import RuleTaskDecomposer
-from i2o2i_nav.coordinator.transition_verifier import TransitionVerifier
+from i2o2i_nav.common.types import DomainState, LocationState, Observation, Pose, PolicyResponse, WorkflowPhase
+from i2o2i_nav.tools.cognitive_tools import CognitiveToolRegistry
+from i2o2i_nav.tools.location_state import create_location_state_estimator
+from i2o2i_nav.tools.location_state.rule import RuleLocationStateEstimator
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.tools.progress_monitor import ProgressMonitor
+from i2o2i_nav.tools.recovery import RecoveryManager
+from i2o2i_nav.tools.task_decomposer import create_task_decomposer
+from i2o2i_nav.tools.task_decomposer.rule import RuleTaskDecomposer
+from i2o2i_nav.tools.transition_verifier import TransitionVerifier
 
 
 def _make_registry(scene_metadata=None) -> CognitiveToolRegistry:
@@ -136,7 +136,7 @@ def test_recover_tool():
 
 def test_verify_transition_preserves_action_magnitudes():
     registry = _make_registry()
-    response = SkillResponse(
+    response = PolicyResponse(
         action_commands=["forward", "left"],
         action_magnitudes=[0.5, 0.3],
         stop=False,
@@ -168,8 +168,8 @@ def test_deserialize_skill_response_keeps_action_magnitudes():
 
 def test_factory_created_estimator_and_decomposer_in_registry():
     """CognitiveToolRegistry accepts factory-created protocol instances."""
-    from i2o2i_nav.coordinator.location_state import LocationStateEstimatorProtocol
-    from i2o2i_nav.coordinator.task_decomposer import TaskDecomposerProtocol
+    from i2o2i_nav.tools.location_state import LocationStateEstimatorProtocol
+    from i2o2i_nav.tools.task_decomposer import TaskDecomposerProtocol
 
     location_estimator = create_location_state_estimator({"backend": "rule"})
     task_decomposer = create_task_decomposer({"backend": "rule", "scene_metadata": {}})

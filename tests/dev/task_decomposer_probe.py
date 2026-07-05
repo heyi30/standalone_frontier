@@ -12,7 +12,7 @@ from typing import Any, Dict
 import yaml
 
 from i2o2i_nav.common.types import LocationState
-from i2o2i_nav.coordinator.task_decomposer import create_task_decomposer
+from i2o2i_nav.tools.task_decomposer import create_task_decomposer
 
 
 def _load_mapping(path: str | None) -> Dict[str, Any]:

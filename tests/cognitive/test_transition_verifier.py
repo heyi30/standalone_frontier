@@ -12,11 +12,11 @@ from i2o2i_nav.common.types import (
     LocationState,
     Observation,
     Pose,
-    SkillResponse,
+    PolicyResponse,
     WorkflowPhase,
 )
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.coordinator.transition_verifier import TransitionVerifier
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.tools.transition_verifier import TransitionVerifier
 
 
 def test_can_switch_to_outdoor_requires_outdoor_domain():
@@ -37,7 +37,7 @@ def test_exit_not_completed_in_transition_zone():
     verifier = TransitionVerifier({})
     obs = Observation(rgb_front=np.zeros((10, 10, 3), dtype=np.uint8), pose=Pose(5.5, 2.5, 0))
     transition_state = LocationState(domain_state=DomainState.TRANSITION, building_state=BuildingState.SOURCE_BUILDING)
-    response = SkillResponse(stop=True)
+    response = PolicyResponse(stop=True)
     verdict = verifier.is_subgoal_completed(WorkflowPhase.EXIT_NAV, obs, transition_state, response)
     assert verdict.current_completed is False
 
@@ -46,7 +46,7 @@ def test_exit_completed_in_outdoor():
     verifier = TransitionVerifier({})
     obs = Observation(rgb_front=np.zeros((10, 10, 3), dtype=np.uint8), pose=Pose(6.5, 2.5, 0))
     outdoor_state = LocationState(domain_state=DomainState.OUTDOOR, building_state=BuildingState.UNKNOWN, confidence=0.8)
-    response = SkillResponse(stop=True)
+    response = PolicyResponse(stop=True)
     verdict = verifier.is_subgoal_completed(WorkflowPhase.EXIT_NAV, obs, outdoor_state, response)
     assert verdict.current_completed is True
 

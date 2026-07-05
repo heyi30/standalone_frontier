@@ -24,24 +24,24 @@ from i2o2i_nav.common.types import (
     FailureType,
     LocationState,
     Observation,
-    SkillResponse,
+    PolicyResponse,
     WorkflowPhase,
 )
 from i2o2i_nav.control.local_controller import LocalController
-from i2o2i_nav.coordinator.cognitive_tools import CognitiveToolRegistry
-from i2o2i_nav.coordinator.location_state import (
+from i2o2i_nav.tools.cognitive_tools import CognitiveToolRegistry
+from i2o2i_nav.tools.location_state import (
     LocationStateEstimatorProtocol,
     create_location_state_estimator,
 )
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.coordinator.progress_monitor import ProgressMonitor
-from i2o2i_nav.coordinator.recovery import RecoveryManager
-from i2o2i_nav.coordinator.skill_router import SkillRouter
-from i2o2i_nav.coordinator.task_decomposer import (
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.tools.progress_monitor import ProgressMonitor
+from i2o2i_nav.tools.recovery import RecoveryManager
+from i2o2i_nav.tools.skill_router import PolicyRouter
+from i2o2i_nav.tools.task_decomposer import (
     TaskDecomposerProtocol,
     create_task_decomposer,
 )
-from i2o2i_nav.coordinator.transition_verifier import TransitionVerifier
+from i2o2i_nav.tools.transition_verifier import TransitionVerifier
 from i2o2i_nav.recording.event_recorder import EventRecorder
 from i2o2i_nav.recording.frame_recorder import FrameRecorder
 from i2o2i_nav.recording.video_recorder import VideoRecorder
@@ -83,7 +83,7 @@ class I2O2IAgent:
         self.memory = LongHorizonMemory()
         self.progress_monitor = ProgressMonitor(coord_config.get("progress_monitor", {}))
         self.recovery = RecoveryManager(coord_config.get("recovery", {}))
-        self.router = SkillRouter(coord_config.get("skill_router", {}))
+        self.router = PolicyRouter(coord_config.get("policy_router", {}))
 
         scene_metadata = task_config.get("scene_metadata", {})
         # Fall back to task-level building hints if no explicit scene metadata.
@@ -95,15 +95,15 @@ class I2O2IAgent:
             scene_metadata["buildings"] = [task_config["target_building"]]
 
         skill_prefs = {
-            "floor_transition": self.router.workflow_to_skill.get("floor_transition", "uninavid"),
-            "exit_nav": self.router.workflow_to_skill.get("exit_nav", "uninavid"),
-            "outdoor_route": self.router.workflow_to_skill.get("outdoor_route", "socialnav"),
-            "entrance_grounding": self.router.workflow_to_skill.get("entrance_grounding", "uninavid"),
-            "post_entry_nav": self.router.workflow_to_skill.get("post_entry_nav", "uninavid"),
+            "floor_transition": self.router.workflow_to_policy.get("floor_transition", "uninavid"),
+            "exit_nav": self.router.workflow_to_policy.get("exit_nav", "uninavid"),
+            "outdoor_route": self.router.workflow_to_policy.get("outdoor_route", "socialnav"),
+            "entrance_grounding": self.router.workflow_to_policy.get("entrance_grounding", "uninavid"),
+            "post_entry_nav": self.router.workflow_to_policy.get("post_entry_nav", "uninavid"),
         }
         self.task_decomposer = create_task_decomposer({
             "scene_metadata": scene_metadata,
-            "skill_preferences": skill_prefs,
+            "policy_preferences": skill_prefs,
             **coord_config.get("task_decomposer", {}),
         })
 
@@ -276,7 +276,7 @@ class I2O2IAgent:
         self.memory.update_last_reliable_pose(obs.pose)
 
         # Progress / memory updates.
-        warnings = self.progress_monitor.update(step, obs, step_result.skill_response or SkillResponse(), command)
+        warnings = self.progress_monitor.update(step, obs, step_result.skill_response or PolicyResponse(), command)
         for w in warnings:
             self.recorder.log_progress_warning(w["warning_type"], w["message"])
 
@@ -399,7 +399,7 @@ class I2O2IAgent:
             pass
 
     def _create_plan(self, obs: Observation) -> None:
-        from i2o2i_nav.coordinator.task_decomposer.hybrid import HybridTaskDecomposer
+        from i2o2i_nav.tools.task_decomposer.hybrid import HybridTaskDecomposer
 
         location_state = self._estimate_location(obs)
         instruction = self.task_config.get("instruction", "")
@@ -436,11 +436,11 @@ class I2O2IAgent:
             return
 
         # Skill mismatch tracking.
-        if action.selected_skill and action.selected_skill != subtask.preferred_skill:
+        if action.selected_skill and action.selected_skill != subtask.preferred_policy:
             self.summary.skill_mismatch_count += 1
             self.recorder.log_progress_warning(
                 "skill_mismatch",
-                f"Brain agent selected {action.selected_skill} but workflow default is {subtask.preferred_skill}",
+                f"Brain agent selected {action.selected_skill} but workflow default is {subtask.preferred_policy}",
             )
 
         self.current_subtask = subtask
@@ -458,7 +458,7 @@ class I2O2IAgent:
             action="start_subtask",
             selected_subtask_id=subtask.subtask_id,
             selected_workflow=subtask.workflow_phase,
-            selected_skill=subtask.preferred_skill,
+            selected_skill=subtask.preferred_policy,
             reason="Select next pending subtask",
         ))
         return True
@@ -507,7 +507,7 @@ class I2O2IAgent:
         else:
             completion = self.transition_verifier.is_subgoal_completed(
                 self.current_subtask.workflow_phase, obs, location_state,
-                step_result.skill_response or SkillResponse(),
+                step_result.skill_response or PolicyResponse(),
             )
             next_phase = next_subtask.workflow_phase if next_subtask else WorkflowPhase.DONE
             switch_verdict = self.transition_verifier.can_switch(
@@ -537,7 +537,7 @@ class I2O2IAgent:
             self.memory.update_last_reliable_pose(obs.pose)
 
     def _estimate_location(self, obs: Observation) -> LocationState:
-        from i2o2i_nav.coordinator.location_state.hybrid import HybridLocationStateEstimator
+        from i2o2i_nav.tools.location_state.hybrid import HybridLocationStateEstimator
 
         phase = self.active_workflow or WorkflowPhase.EXIT_NAV
         state = self.location_estimator.estimate(obs, self.sim.query_region() if self.sim else None, phase)

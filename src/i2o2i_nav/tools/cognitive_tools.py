@@ -16,15 +16,15 @@ from i2o2i_nav.common.types import (
     FailureType,
     LocationState,
     Observation,
-    SkillResponse,
+    PolicyResponse,
     WorkflowPhase,
 )
-from i2o2i_nav.coordinator.location_state import LocationStateEstimatorProtocol
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
-from i2o2i_nav.coordinator.progress_monitor import ProgressMonitor
-from i2o2i_nav.coordinator.recovery import RecoveryManager
-from i2o2i_nav.coordinator.task_decomposer import TaskDecomposerProtocol
-from i2o2i_nav.coordinator.transition_verifier import TransitionVerifier
+from i2o2i_nav.tools.location_state import LocationStateEstimatorProtocol
+from i2o2i_nav.tools.memory import LongHorizonMemory
+from i2o2i_nav.tools.progress_monitor import ProgressMonitor
+from i2o2i_nav.tools.recovery import RecoveryManager
+from i2o2i_nav.tools.task_decomposer import TaskDecomposerProtocol
+from i2o2i_nav.tools.transition_verifier import TransitionVerifier
 
 
 logger = get_logger("coordinator.cognitive_tools")
@@ -147,7 +147,7 @@ class CognitiveToolRegistry:
             rgb_front=_blank_image(), pose=_default_pose(), step=0
         )
         state = LocationState.from_dict(location_state) if location_state else LocationState()
-        response = self._deserialize_skill_response(skill_response) if skill_response else SkillResponse()
+        response = self._deserialize_skill_response(skill_response) if skill_response else PolicyResponse()
 
         context: Dict[str, Any] = {}
         if next_subtask:
@@ -208,7 +208,7 @@ class CognitiveToolRegistry:
         memory: Optional[Dict[str, Any]] = None,
     ) -> CognitiveToolResult:
         obs = self._deserialize_observation(observation)
-        response = self._deserialize_skill_response(skill_response) if skill_response else SkillResponse()
+        response = self._deserialize_skill_response(skill_response) if skill_response else PolicyResponse()
         cmd = self._deserialize_command(command) if command else ControlCommand.stop_cmd()
         # ProgressMonitor requires step index; use observation step.
         warnings = self.progress_monitor.update(obs.step, obs, response, cmd)
@@ -245,10 +245,10 @@ class CognitiveToolRegistry:
         )
 
     @staticmethod
-    def _deserialize_skill_response(data: Dict[str, Any]) -> SkillResponse:
+    def _deserialize_skill_response(data: Dict[str, Any]) -> PolicyResponse:
         from i2o2i_nav.common.types import Pose
         waypoints = [Pose.from_dict(p) for p in data.get("waypoint_plan", [])]
-        return SkillResponse(
+        return PolicyResponse(
             action_commands=list(data.get("action_commands", [])),
             action_magnitudes=list(data.get("action_magnitudes", [])),
             waypoint_plan=waypoints,

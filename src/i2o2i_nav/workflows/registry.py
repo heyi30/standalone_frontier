@@ -7,8 +7,8 @@ from typing import Any, Dict, Tuple, Type
 from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.planning_types import SubTask
 from i2o2i_nav.common.types import WorkflowPhase
-from i2o2i_nav.skills.base import BaseSkill
-from i2o2i_nav.skills.registry import create_skill
+from i2o2i_nav.policy.base import BasePolicy
+from i2o2i_nav.policy.registry import create_policy
 from i2o2i_nav.workflows.base import Workflow
 from i2o2i_nav.workflows.exit_nav import ExitNavWorkflow
 from i2o2i_nav.workflows.floor_transition import FloorTransitionWorkflow
@@ -42,20 +42,20 @@ class WorkflowRegistry:
         self.task_config = task_config
         self.skills_config = skills_config
         self.workflow_cfg = task_config.get("workflows", {})
-        self.skill_preferences = task_config.get("coordinator", {}).get("skill_router", {})
+        self.policy_preferences = task_config.get("coordinator", {}).get("policy_router", {})
         self._cache: Dict[str, Workflow] = {}
 
     def get_default_skill(self, phase_name: str) -> str:
-        return self.skill_preferences.get(f"{phase_name}_skill") or self.DEFAULT_SKILL_MAP.get(phase_name, "mock")
+        return self.policy_preferences.get(f"{phase_name}_skill") or self.DEFAULT_SKILL_MAP.get(phase_name, "mock")
 
     def create_workflow(self, subtask: SubTask) -> Workflow:
         phase_name = subtask.workflow_phase.value
         if phase_name not in self.WORKFLOW_MAP:
             raise ValueError(f"No workflow registered for phase: {phase_name}")
 
-        skill_name = subtask.preferred_skill or self.get_default_skill(phase_name)
+        skill_name = subtask.preferred_policy or self.get_default_skill(phase_name)
         skill_config = self.skills_config.get(skill_name, {"name": skill_name})
-        skill = create_skill(skill_name, skill_config)
+        skill = create_policy(skill_name, skill_config)
 
         wf_cls = self.WORKFLOW_MAP[phase_name]
         cfg = self._build_workflow_config(subtask)
