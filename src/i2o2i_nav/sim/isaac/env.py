@@ -57,6 +57,27 @@ class CameraRig:
 
 
 @dataclass
+class CameraCollisionConfig:
+    """Sphere-sweep collision avoidance for ghost-camera motion."""
+
+    enabled: bool = True
+    radius_m: float = 0.1
+    skin_m: float = 0.005
+
+
+@dataclass
+class HeightProbeConfig:
+    """Downward raycast height-keep for ghost-camera motion."""
+
+    enabled: bool = True
+    mount_offset_m: float = 0.2
+    target_height_m: float = 1.0
+    deadzone_m: float = 0.05
+    correction_ratio: float = 0.1
+    max_range_m: float = 10.0
+
+
+@dataclass
 class IsaacSimConfig:
     """Configuration for the native IsaacSim backend."""
 
@@ -74,6 +95,8 @@ class IsaacSimConfig:
     warmup_steps: int = 5
     camera_rig: CameraRig = field(default_factory=CameraRig)
     robot: RobotConfig = field(default_factory=RobotConfig)
+    collision: CameraCollisionConfig = field(default_factory=CameraCollisionConfig)
+    height_probe: HeightProbeConfig = field(default_factory=HeightProbeConfig)
 
 
 @dataclass
@@ -140,6 +163,9 @@ class IsaacSimEnv:
         for _ in range(self.config.warmup_steps):
             self._env.step()
 
+        if self.config.height_probe.enabled:
+            self._apply_height_probe()
+
         return self.get_observation()
 
     def step(self, command: ControlCommand) -> Observation:
@@ -167,10 +193,18 @@ class IsaacSimEnv:
             yaw_deg = float(np.degrees(omega * dt))
             from i2o2i_nav.sim.isaac.camera import CameraAction, apply_camera_action
 
-            action = CameraAction(forward=forward_m, yaw=yaw_deg)
+            action = CameraAction(
+                forward=forward_m,
+                yaw=yaw_deg,
+                enable_collision=self.config.collision.enabled,
+                collision_radius=self.config.collision.radius_m,
+                collision_skin=self.config.collision.skin_m,
+            )
             apply_camera_action(self._pose_state, action)
             self._push_pose_to_camera()
             env.step()
+            if self.config.height_probe.enabled:
+                self._apply_height_probe()
 
         return self.get_observation()
 
@@ -224,6 +258,12 @@ class IsaacSimEnv:
         if self._env is not None:
             self._env.close()
             self._env = None
+
+    @property
+    def is_running(self) -> bool:
+        if self._env is None:
+            return False
+        return self._env.is_running
 
     @property
     def controller_hz(self) -> float:
@@ -419,6 +459,23 @@ class IsaacSimEnv:
 
         if self._lidar is not None:
             self._lidar.set_camera_pose(self._pose_state)
+
+    def _apply_height_probe(self) -> None:
+        """Keep the ghost camera at the configured height above ground."""
+        from i2o2i_nav.sim.isaac.ground_probe import update_camera_z_from_ground_probe
+
+        update_result = update_camera_z_from_ground_probe(
+            self._pose_state,
+            {
+                "mount_offset_m": self.config.height_probe.mount_offset_m,
+                "target_height_m": self.config.height_probe.target_height_m,
+                "deadzone_m": self.config.height_probe.deadzone_m,
+                "correction_ratio": self.config.height_probe.correction_ratio,
+                "max_range_m": self.config.height_probe.max_range_m,
+            },
+        )
+        if update_result.applied:
+            self._push_pose_to_camera()
 
     def _read_camera(self, camera) -> np.ndarray:
         rgba = camera.get_rgba() if camera is not None else None

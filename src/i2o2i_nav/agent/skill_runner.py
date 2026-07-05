@@ -86,6 +86,12 @@ class SkillRunner:
         instruction = self.task_config.get("instruction", "")
 
         target_xy = self._resolve_target_xy()
+        logger.info(
+            f"SkillRunner target_xy={target_xy} "
+            f"(target_xy={self.task_config.get('target_xy')}, "
+            f"target_pose={self.task_config.get('target_pose')}, "
+            f"goal_xyz={self.task_config.get('goal_xyz')})"
+        )
         location_state = self._build_location_state()
 
         for step in range(max_steps):
@@ -112,6 +118,11 @@ class SkillRunner:
             self.recorder.log_skill_response(response)
 
             if response.service_error:
+                logger.error(
+                    f"Skill service error at step {step}: {response.service_error}; "
+                    f"latency={response.latency_sec:.4f}s; "
+                    f"raw_output_keys={list(response.raw_output.keys()) if response.raw_output else []}"
+                )
                 self.recorder.log_progress_warning(
                     "service_error",
                     f"Skill service error: {response.service_error}",
@@ -140,6 +151,12 @@ class SkillRunner:
             self.recorder.log_progress_warning("max_steps", f"Reached max_steps={max_steps}")
             self.summary.failure_type = FailureType.TIMEOUT
 
+        logger.info(
+            f"SkillRunner finished: success={self.summary.success}, "
+            f"failure_type={self.summary.failure_type.value}, "
+            f"num_steps={self.summary.num_steps}, "
+            f"num_skill_calls={self.summary.num_skill_calls}"
+        )
         self._record_final_pose(obs)
         self.summary.trace_path = str(self.recorder.trace_path)
         self.summary.report_path = str(self.recorder.report_path)

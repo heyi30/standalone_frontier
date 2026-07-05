@@ -15,7 +15,13 @@ import numpy as np
 from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.types import ControlCommand, Observation, Pose
 from i2o2i_nav.sim.base import BaseSimulator
-from i2o2i_nav.sim.isaac.env import CameraRig, IsaacSimConfig, IsaacSimEnv
+from i2o2i_nav.sim.isaac.env import (
+    CameraCollisionConfig,
+    CameraRig,
+    HeightProbeConfig,
+    IsaacSimConfig,
+    IsaacSimEnv,
+)
 
 logger = get_logger("sim.isaac")
 
@@ -49,6 +55,28 @@ class IsaacSimSimulator(BaseSimulator):
             hfov_deg=int(self.config.get("camera", {}).get("hfov_deg", 90)),
             single_view=bool(self.config.get("camera", {}).get("single_view", True)),
         )
+
+        def _collision_cfg() -> CameraCollisionConfig:
+            cfg = self.config.get("camera", {}).get("collision", {})
+            # Collision avoidance is enabled by default; set enabled=false to disable.
+            return CameraCollisionConfig(
+                enabled=bool(cfg.get("enabled", True)),
+                radius_m=float(cfg.get("radius_m", 0.025)),
+                skin_m=float(cfg.get("skin_m", 0.005)),
+            )
+
+        def _height_probe_cfg() -> HeightProbeConfig:
+            cfg = self.config.get("udp_gamepad_camera", {}).get("height_probe", {})
+            # Ground-probe height keeping is enabled by default; set enabled=false to disable.
+            return HeightProbeConfig(
+                enabled=bool(cfg.get("enabled", True)),
+                mount_offset_m=float(cfg.get("mount_offset_m", 0.2)),
+                target_height_m=float(cfg.get("target_height_m", 1.0)),
+                deadzone_m=float(cfg.get("deadzone_m", 0.05)),
+                correction_ratio=float(cfg.get("correction_ratio", 0.1)),
+                max_range_m=float(cfg.get("max_range_m", 10.0)),
+            )
+
         isaac_cfg = IsaacSimConfig(
             usd_path=self.config.get("usd_path", ""),
             headless=bool(self.config.get("headless", True)),
@@ -63,6 +91,8 @@ class IsaacSimSimulator(BaseSimulator):
             enable_lidar=bool(self.config.get("enable_lidar", False)),
             warmup_steps=int(self.config.get("warmup_steps", 5)),
             camera_rig=camera_cfg,
+            collision=_collision_cfg(),
+            height_probe=_height_probe_cfg(),
         )
         self._env = IsaacSimEnv(isaac_cfg)
 
@@ -150,6 +180,12 @@ class IsaacSimSimulator(BaseSimulator):
         if self._env is not None:
             self._env.close()
         self._closed = True
+
+    @property
+    def is_running(self) -> bool:
+        if self._env is None:
+            return False
+        return self._env.is_running
 
     @property
     def action_space(self) -> list[str]:

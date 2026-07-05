@@ -1,0 +1,23 @@
+name: omninav_slowfast
+skill_type: omninav_slowfast
+server_url: "http://192.168.1.137:8021"
+timeout_sec: 120.0
+reset_on_episode: true
+health_on_reset: true
+
+instruction: "Navigate to the door leading outside, then stop just outside the door."
+object_category: "door"
+
+image_width: 640
+image_height: 480
+image_format: JPEG
+image_quality: 85
+
+meters_per_pixel: 0.1
+map:
+  width: 1024
+  height: 1024
+  origin_x: 0.0
+  origin_y: 0.0
+
+stop_on_final_decision: true

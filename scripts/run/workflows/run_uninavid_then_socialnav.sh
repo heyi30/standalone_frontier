@@ -372,7 +372,6 @@ prepare_isaac_python_env
   --out-dir "${RUN_DIR}/${SOCIALNAV_TAG}/$(date +%Y%m%d_%H%M%S)" \
   --max-steps "${SOCIALNAV_MAX_STEPS}" \
   --skill-server-url "http://127.0.0.1:${SOCIALNAV_PORT}" \
-  --headless \
   --gpu "${ISAAC_GPU}" \
   --robot-spawn-pos "${FINAL_X}" "${FINAL_Y}" "${FINAL_Z}" \
   --robot-spawn-yaw "${FINAL_YAW_DEG}" \

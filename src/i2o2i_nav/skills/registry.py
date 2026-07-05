@@ -49,6 +49,11 @@ def _import_builtin_skills() -> None:
         register_skill("omninav", OmniNavSkill)
     except Exception:
         pass
+    try:
+        from i2o2i_nav.skills.adapters.omninav_slowfast import OmniNavSlowFastSkill
+        register_skill("omninav_slowfast", OmniNavSlowFastSkill)
+    except Exception:
+        pass
 
 
 def list_skills() -> list[str]:

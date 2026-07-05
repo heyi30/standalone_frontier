@@ -44,5 +44,4 @@ export PYTHONDONTWRITEBYTECODE=1
   --out-dir "${RUN_DIR}" \
   --max-steps "${MAX_STEPS}" \
   --skill-server-url "http://127.0.0.1:${UNINAVID_PORT}" \
-  --headless \
   --gpu "${ISAAC_GPU}"

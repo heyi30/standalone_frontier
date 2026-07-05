@@ -3,8 +3,8 @@ instruction: "Follow the outdoor route to the destination while avoiding pedestr
 scene_id: test01
 sim:
   backend: isaac_sim
-  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/test01.usd
-  headless: true
+  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz
+  headless: false
   physics_dt: 0.005
   rendering_dt: 0.02
   gpu_id: 0
@@ -25,17 +25,18 @@ sim:
   place_hint: sidewalk
 
 start_pose:
-  x: -716.5
-  y: 480.0
-  z: 1.5
-  yaw: 1.22173  # 70 degrees in radians
+  x: 18.97
+  y: 4.55
+  z: 0.58
+  yaw: 0.0  # 70 degrees in radians
 
 # AMap route file. Used to generate route subgoals for SocialNav.
-amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/trajectory/amap_route_001.json
+amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/trajectory/amap_route_001.json
 route_subgoal_reached_m: 3.0
 
 # Outdoor route-following goal.
-goal_xyz: [-608.483, 527.874, 1.5]
+goal_xyz: [-24.11,-12.88,0.55]
+target_xy: [-24.11,-12.88]
 success_distance_m: 5.0
 goal_threshold: 5.0
 
@@ -46,7 +47,7 @@ skill:
   server_url: http://127.0.0.1:8000
   timeout_sec: 60.0
   step_scale: 1.0
-  amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/trajectory/amap_route_001.json
+  amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/trajectory/amap_route_001.json
   subgoal_reached_m: 3.0
 
 controller:

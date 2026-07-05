@@ -1,10 +1,10 @@
 episode_id: uninavid_exitnav_test
-instruction: "Find the outdoor exit and go outside."
+instruction: "Find the openoutdoor exit and go outside."
 scene_id: test01
 sim:
   backend: isaac_sim
-  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/test01/test01.usd
-  headless: true
+  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz
+  headless: false
   physics_dt: 0.005
   rendering_dt: 0.02
   gpu_id: 1
@@ -26,15 +26,15 @@ sim:
 
 # Indoor starting pose for UniNaVid indoor exit smoke test.
 start_pose:
-  x: -711.2
-  y: 473.5
-  z: 1.2
-  yaw: 2.35619  # 135 degrees in radians
+  x: 10.0
+  y: 2.0
+  z: 0.6
+  yaw: 0.0  # 135 degrees in radians
 
-goal_xyz: [-717.004, 480.969, 1.5]
+goal_xyz: [18.97,4.55,0.58]
 success_distance_m: 2.5
 
-target_xy: [-717.004, 480.969]
+target_xy: [18.97,4.55]
 goal_threshold: 2.5
 
 skill:
