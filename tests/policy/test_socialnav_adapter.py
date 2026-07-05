@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from i2o2i_nav.common.types import Observation, Pose, SkillRequest
-from i2o2i_nav.skills.adapters.socialnav import SocialNavSkill
+from i2o2i_nav.common.types import Observation, Pose, PolicyRequest
+from i2o2i_nav.policy.adapters.socialnav import SocialNavPolicy
 
 
 @pytest.fixture
@@ -18,7 +18,7 @@ def rgb() -> np.ndarray:
 
 
 def test_socialnav_adapter_waypoints(rgb):
-    skill = SocialNavSkill({"server_url": "http://localhost:8000", "timeout_sec": 5.0, "step_scale": 0.3})
+    skill = SocialNavPolicy({"server_url": "http://localhost:8000", "timeout_sec": 5.0, "step_scale": 0.3})
 
     fake_response = {
         "history_size": 3,
@@ -33,7 +33,7 @@ def test_socialnav_adapter_waypoints(rgb):
     mock_resp.raise_for_status.return_value = None
 
     with patch("requests.post", return_value=mock_resp) as post_mock:
-        request = SkillRequest(
+        request = PolicyRequest(
             instruction="follow route",
             observation=Observation(rgb_front=rgb, pose=Pose(1.0, 2.0, 0.0), step=0),
             target_xy=(2.0, 2.0),
@@ -54,7 +54,7 @@ def test_socialnav_adapter_waypoints(rgb):
 
 
 def test_socialnav_adapter_arrive_stop(rgb):
-    skill = SocialNavSkill({"server_url": "http://localhost:8000", "timeout_sec": 5.0})
+    skill = SocialNavPolicy({"server_url": "http://localhost:8000", "timeout_sec": 5.0})
 
     fake_response = {
         "history_size": 5,
@@ -69,7 +69,7 @@ def test_socialnav_adapter_arrive_stop(rgb):
     mock_resp.raise_for_status.return_value = None
 
     with patch("requests.post", return_value=mock_resp):
-        request = SkillRequest(
+        request = PolicyRequest(
             observation=Observation(rgb_front=rgb, pose=Pose(0, 0, math.pi / 2), step=0),
             target_xy=(0.0, 1.0),
         )
@@ -80,8 +80,8 @@ def test_socialnav_adapter_arrive_stop(rgb):
 
 
 def test_socialnav_adapter_missing_target(rgb):
-    skill = SocialNavSkill({"server_url": "http://localhost:8000"})
-    request = SkillRequest(observation=Observation(rgb_front=rgb, pose=Pose(0, 0, 0), step=0))
+    skill = SocialNavPolicy({"server_url": "http://localhost:8000"})
+    request = PolicyRequest(observation=Observation(rgb_front=rgb, pose=Pose(0, 0, 0), step=0))
     response = skill.act(request)
     assert not response.ok
     assert "missing target_xy" in response.service_error

@@ -1,6 +1,6 @@
 """Controller strategy interface and implementations.
 
-Each strategy converts one kind of :class:`SkillResponse` into a
+Each strategy converts one kind of :class:`PolicyResponse` into a
 :class:`ControlCommand`.  The :class:`LocalController` selects the first
 strategy that supports the response.
 """
@@ -10,19 +10,19 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Dict
 
-from i2o2i_nav.common.types import ControlCommand, SkillResponse
+from i2o2i_nav.common.types import ControlCommand, PolicyResponse
 
 
 class ControllerStrategy(ABC):
-    """Convert one kind of SkillResponse into a ControlCommand."""
+    """Convert one kind of PolicyResponse into a ControlCommand."""
 
     @abstractmethod
-    def supports(self, response: SkillResponse) -> bool:
+    def supports(self, response: PolicyResponse) -> bool:
         """Return True if this strategy can handle the response."""
         raise NotImplementedError
 
     @abstractmethod
-    def update(self, response: SkillResponse) -> ControlCommand:
+    def update(self, response: PolicyResponse) -> ControlCommand:
         """Convert the response into a control command."""
         raise NotImplementedError
 
@@ -37,10 +37,10 @@ class WaypointControllerStrategy(ControllerStrategy):
     def __init__(self, config: Dict[str, Any]):
         self.waypoint_lookahead_index = int(config.get("waypoint_lookahead_index", 0))
 
-    def supports(self, response: SkillResponse) -> bool:
+    def supports(self, response: PolicyResponse) -> bool:
         return bool(response.waypoint_plan)
 
-    def update(self, response: SkillResponse) -> ControlCommand:
+    def update(self, response: PolicyResponse) -> ControlCommand:
         idx = min(self.waypoint_lookahead_index, len(response.waypoint_plan) - 1)
         return ControlCommand.waypoint_cmd(response.waypoint_plan[idx])
 
@@ -56,10 +56,10 @@ class DiscreteActionControllerStrategy(ControllerStrategy):
         self.turn_sign = float(config.get("turn_sign", 1.0))
         self.control_dt_sec = float(config.get("control_dt_sec", config.get("dt", 1.0)))
 
-    def supports(self, response: SkillResponse) -> bool:
+    def supports(self, response: PolicyResponse) -> bool:
         return bool(response.action_commands)
 
-    def update(self, response: SkillResponse) -> ControlCommand:
+    def update(self, response: PolicyResponse) -> ControlCommand:
         cmd = response.action_commands[0].lower().strip()
         if cmd == "stop":
             return ControlCommand.stop_cmd()
@@ -69,7 +69,7 @@ class DiscreteActionControllerStrategy(ControllerStrategy):
 
         return self._legacy_action_to_command(cmd)
 
-    def _has_valid_magnitude(self, response: SkillResponse) -> bool:
+    def _has_valid_magnitude(self, response: PolicyResponse) -> bool:
         return (
             len(response.action_magnitudes) == len(response.action_commands)
             and len(response.action_magnitudes) > 0

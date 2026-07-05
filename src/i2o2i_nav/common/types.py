@@ -177,11 +177,11 @@ class LocationState:
         )
 
 
-# ── Skill Interface ──────────────────────────────────────────────────────────
+# ── Policy Interface ─────────────────────────────────────────────────────────
 
 @dataclass
-class SkillRequest:
-    """Unified request to a navigation skill."""
+class PolicyRequest:
+    """Unified request to a navigation policy."""
 
     instruction: str = ""
     observation: Optional[Observation] = None
@@ -195,8 +195,8 @@ class SkillRequest:
 
 
 @dataclass
-class SkillResponse:
-    """Unified response from a navigation skill."""
+class PolicyResponse:
+    """Unified response from a navigation policy."""
 
     action_commands: List[str] = field(default_factory=list)
     action_magnitudes: List[float] = field(default_factory=list)
@@ -228,6 +228,34 @@ class SkillResponse:
             "raw_output": self.raw_output,
             "metadata": self.metadata,
         }
+
+
+def _warn_deprecated_alias(old_name: str, new_name: str) -> None:
+    """Emit a deprecation warning for a renamed type alias."""
+    import warnings
+
+    warnings.warn(
+        f"{old_name} is deprecated and will be removed in a future release; "
+        f"use {new_name} instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
+@dataclass
+class SkillRequest(PolicyRequest):
+    """Deprecated alias for :class:`PolicyRequest`."""
+
+    def __post_init__(self) -> None:
+        _warn_deprecated_alias("SkillRequest", "PolicyRequest")
+
+
+@dataclass
+class SkillResponse(PolicyResponse):
+    """Deprecated alias for :class:`PolicyResponse`."""
+
+    def __post_init__(self) -> None:
+        _warn_deprecated_alias("SkillResponse", "PolicyResponse")
 
 
 # ── Task Specification ───────────────────────────────────────────────────────
@@ -299,8 +327,8 @@ class WorkflowResult:
 
     workflow_name: str = ""
     skill_name: str = ""
-    skill_request: Optional[SkillRequest] = None
-    skill_response: Optional[SkillResponse] = None
+    skill_request: Optional[PolicyRequest] = None
+    skill_response: Optional[PolicyResponse] = None
     control_command: Optional[ControlCommand] = None
     progress: float = 0.0
     completion_candidate: bool = False

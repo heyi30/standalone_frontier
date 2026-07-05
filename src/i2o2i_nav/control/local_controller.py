@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from i2o2i_nav.common.types import ControlCommand, SkillResponse
+from i2o2i_nav.common.types import ControlCommand, PolicyResponse
 from i2o2i_nav.control.controller_strategy import (
     ControllerStrategy,
     DiscreteActionControllerStrategy,
@@ -35,7 +35,7 @@ class LocalController:
     def has_pending(self) -> bool:
         return False
 
-    def update(self, response: SkillResponse) -> ControlCommand:
+    def update(self, response: PolicyResponse) -> ControlCommand:
         if response.service_error:
             return ControlCommand.stop_cmd()
         if response.stop:

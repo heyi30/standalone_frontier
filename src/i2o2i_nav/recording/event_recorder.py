@@ -14,8 +14,8 @@ from i2o2i_nav.common.types import (
     LocationState,
     ManagerDecision,
     Observation,
-    SkillRequest,
-    SkillResponse,
+    PolicyRequest,
+    PolicyResponse,
     TransitionVerdict,
     WorkflowResult,
 )
@@ -99,7 +99,7 @@ class EventRecorder:
             },
         )
 
-    def log_skill_request(self, request: SkillRequest) -> None:
+    def log_skill_request(self, request: PolicyRequest) -> None:
         data: Dict[str, Any] = {
             "instruction": request.instruction,
             "target_xy": request.target_xy,
@@ -115,7 +115,7 @@ class EventRecorder:
             data["location_state"] = request.location_state.to_dict()
         self.log_event("skill_request", data)
 
-    def log_skill_response(self, response: SkillResponse) -> None:
+    def log_skill_response(self, response: PolicyResponse) -> None:
         self.log_event(
             "skill_response",
             {

@@ -6,10 +6,10 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 from i2o2i_nav.common.logging import get_logger
-from i2o2i_nav.common.types import SkillRequest, SkillResponse
+from i2o2i_nav.common.types import PolicyRequest, PolicyResponse
 
 
-class BaseSkill(ABC):
+class BasePolicy(ABC):
     """Abstract navigation skill."""
 
     name: str = "base"
@@ -24,7 +24,7 @@ class BaseSkill(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def act(self, request: SkillRequest) -> SkillResponse:
+    def act(self, request: PolicyRequest) -> PolicyResponse:
         """Produce one skill response from a request."""
         raise NotImplementedError
 

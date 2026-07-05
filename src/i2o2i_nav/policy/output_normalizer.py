@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from i2o2i_nav.common.types import Pose, SkillResponse
-from i2o2i_nav.skills.types import NormalizedSkillOutput
+from i2o2i_nav.common.types import Pose, PolicyResponse
+from i2o2i_nav.policy.types import NormalizedSkillOutput
 
 
-def normalize(response: SkillResponse, current_pose: Pose) -> NormalizedSkillOutput:
-    """Convert a SkillResponse into a NormalizedSkillOutput.
+def normalize(response: PolicyResponse, current_pose: Pose) -> NormalizedSkillOutput:
+    """Convert a PolicyResponse into a NormalizedSkillOutput.
 
     Preserves both action_commands and waypoint_plan where present.
     """
@@ -30,7 +30,7 @@ def normalize(response: SkillResponse, current_pose: Pose) -> NormalizedSkillOut
     return out
 
 
-def first_navigable_target(response: SkillResponse, current_pose: Pose) -> Pose:
+def first_navigable_target(response: PolicyResponse, current_pose: Pose) -> Pose:
     """Return the first actionable target pose from a skill response."""
     if response.waypoint_plan:
         return response.waypoint_plan[0]

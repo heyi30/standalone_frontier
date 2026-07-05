@@ -49,7 +49,7 @@ mock:
   - 480
   - 640
 
-skills:
+policy:
   omninav:
     base_url: http://127.0.0.1:8010
     image_height: 480

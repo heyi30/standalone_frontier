@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
-from i2o2i_nav.common.types import FailureType, Pose, SkillRequest, SkillResponse
+from i2o2i_nav.common.types import FailureType, Pose, PolicyRequest, PolicyResponse
 
 
 @dataclass
@@ -34,8 +34,8 @@ class NormalizedSkillOutput:
     raw_output: Dict[str, Any] = field(default_factory=dict)
     service_error: str = ""
 
-    def to_skill_response(self, latency_sec: float = 0.0) -> SkillResponse:
-        return SkillResponse(
+    def to_skill_response(self, latency_sec: float = 0.0) -> PolicyResponse:
+        return PolicyResponse(
             action_commands=list(self.action_commands),
             action_magnitudes=list(self.action_magnitudes),
             waypoint_plan=list(self.waypoint_plan),

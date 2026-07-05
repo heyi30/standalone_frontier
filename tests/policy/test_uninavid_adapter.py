@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from i2o2i_nav.common.types import Observation, Pose, SkillRequest
-from i2o2i_nav.skills.adapters.uninavid import UniNaVidSkill
+from i2o2i_nav.common.types import Observation, Pose, PolicyRequest
+from i2o2i_nav.policy.adapters.uninavid import UniNaVidPolicy
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def rgb() -> np.ndarray:
 
 
 def test_uninavid_adapter_actions(rgb):
-    skill = UniNaVidSkill({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
+    skill = UniNaVidPolicy({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
 
     fake_response = {
         "history_size": 1,
@@ -33,7 +33,7 @@ def test_uninavid_adapter_actions(rgb):
     mock_resp.raise_for_status.return_value = None
 
     with patch("requests.post", return_value=mock_resp) as post_mock:
-        request = SkillRequest(
+        request = PolicyRequest(
             instruction="find the exit",
             observation=Observation(rgb_front=rgb, pose=Pose(0, 0, 0), step=0),
         )
@@ -50,7 +50,7 @@ def test_uninavid_adapter_actions(rgb):
 
 
 def test_uninavid_adapter_action_magnitudes(rgb):
-    skill = UniNaVidSkill({
+    skill = UniNaVidPolicy({
         "server_url": "http://localhost:8020",
         "timeout_sec": 5.0,
         "controller_hz": 10.0,
@@ -72,7 +72,7 @@ def test_uninavid_adapter_action_magnitudes(rgb):
     mock_resp.raise_for_status.return_value = None
 
     with patch("requests.post", return_value=mock_resp):
-        request = SkillRequest(
+        request = PolicyRequest(
             instruction="find the exit",
             observation=Observation(rgb_front=rgb, pose=Pose(0, 0, 0), step=0),
         )
@@ -85,10 +85,10 @@ def test_uninavid_adapter_action_magnitudes(rgb):
 
 
 def test_uninavid_adapter_connection_error(rgb):
-    skill = UniNaVidSkill({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
+    skill = UniNaVidPolicy({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
 
     with patch("requests.post", side_effect=Exception("connection refused")):
-        request = SkillRequest(
+        request = PolicyRequest(
             instruction="find the exit",
             observation=Observation(rgb_front=rgb, pose=Pose(0, 0, 0), step=0),
         )

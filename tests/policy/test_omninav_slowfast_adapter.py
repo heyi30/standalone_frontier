@@ -8,12 +8,12 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from i2o2i_nav.common.types import Observation, Pose, SkillRequest
-from i2o2i_nav.skills.adapters.omninav_slowfast import (
-    OmniNavSlowFastSkill,
+from i2o2i_nav.common.types import Observation, Pose, PolicyRequest
+from i2o2i_nav.policy.adapters.omninav_slowfast import (
+    OmniNavSlowFastPolicy,
     right_forward_to_global,
 )
-from i2o2i_nav.skills.registry import create_skill, list_skills
+from i2o2i_nav.policy.registry import create_policy, list_skills
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def test_right_forward_to_global_uses_project_pose_convention():
 
 
 def test_predict_pose_payload_and_last_fast_waypoint(rgb):
-    skill = OmniNavSlowFastSkill(
+    skill = OmniNavSlowFastPolicy(
         {
             "server_url": "http://localhost:8020",
             "timeout_sec": 5.0,
@@ -92,7 +92,7 @@ def test_predict_pose_payload_and_last_fast_waypoint(rgb):
 
 
 def test_act_reads_frontiers_and_views_from_request_metadata(rgb):
-    skill = OmniNavSlowFastSkill({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
+    skill = OmniNavSlowFastPolicy({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
     skill._service_info = {"status": "ok"}
     fake_response = {
         "slow": {"is_final_decision": False, "selected_frontier_index": 0, "target_local_xz": [0.0, 1.0]},
@@ -101,7 +101,7 @@ def test_act_reads_frontiers_and_views_from_request_metadata(rgb):
 
     with patch("requests.post", return_value=_mock_json_response(fake_response)) as post_mock:
         response = skill.act(
-            SkillRequest(
+            PolicyRequest(
                 instruction="Navigate to the door.",
                 observation=Observation(
                     rgb_front=rgb,
@@ -135,7 +135,7 @@ def test_act_reads_frontiers_and_views_from_request_metadata(rgb):
 
 
 def test_reset_calls_health_and_empty_json_body():
-    skill = OmniNavSlowFastSkill({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
+    skill = OmniNavSlowFastPolicy({"server_url": "http://localhost:8020", "timeout_sec": 5.0})
 
     with (
         patch("requests.get", return_value=_mock_json_response({"status": "ok"})) as get_mock,
@@ -149,5 +149,5 @@ def test_reset_calls_health_and_empty_json_body():
 
 def test_registry_exposes_omninav_slowfast():
     assert "omninav_slowfast" in list_skills()
-    skill = create_skill("omninav_slowfast", {"server_url": "http://localhost:8020"})
-    assert isinstance(skill, OmniNavSlowFastSkill)
+    skill = create_policy("omninav_slowfast", {"server_url": "http://localhost:8020"})
+    assert isinstance(skill, OmniNavSlowFastPolicy)

@@ -16,8 +16,8 @@ import requests
 
 from i2o2i_nav.common.image_utils import image_to_base64
 from i2o2i_nav.common.logging import get_logger
-from i2o2i_nav.common.types import Pose, SkillRequest, SkillResponse
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.common.types import Pose, PolicyRequest, PolicyResponse
+from i2o2i_nav.policy.base import BasePolicy
 
 
 def _pair(value: Any, field_name: str) -> Tuple[float, float]:
@@ -38,7 +38,7 @@ def right_forward_to_global(local_xz: Sequence[float], pose: Pose) -> Pose:
     return Pose(x=pose.x + dx, y=pose.y + dy, yaw=yaw)
 
 
-class OmniNavSlowFastSkill(BaseSkill):
+class OmniNavSlowFastPolicy(BasePolicy):
     """Adapter for ``/health``, ``/reset`` and ``/predict``."""
 
     name = "omninav_slowfast"
@@ -91,9 +91,9 @@ class OmniNavSlowFastSkill(BaseSkill):
         except Exception as exc:
             self.logger.warning(f"OmniNav slow-fast /reset failed: {exc}")
 
-    def act(self, request: SkillRequest) -> SkillResponse:
+    def act(self, request: PolicyRequest) -> PolicyResponse:
         if request.observation is None:
-            return SkillResponse(service_error="missing observation")
+            return PolicyResponse(service_error="missing observation")
 
         obs = request.observation
         rgb_views = obs.metadata.get("rgb_views", {})
@@ -125,7 +125,7 @@ class OmniNavSlowFastSkill(BaseSkill):
         instruction: Optional[str] = None,
         object_category: Optional[str] = None,
         map_metadata: Optional[Mapping[str, Any]] = None,
-    ) -> SkillResponse:
+    ) -> PolicyResponse:
         map_metadata = dict(map_metadata or {})
         t0 = time.time()
         payload = self._build_payload(
@@ -155,7 +155,7 @@ class OmniNavSlowFastSkill(BaseSkill):
         final_decision = bool(data.get("is_final_decision", False) or slow.get("is_final_decision", False))
         arrive_pred = float(np.asarray(fast["arrive_pred"], dtype=np.float32).reshape(-1)[-1])
 
-        return SkillResponse(
+        return PolicyResponse(
             waypoint_plan=waypoint_plan,
             stop=(final_decision and self.stop_on_final_decision) or arrive_pred > self.stop_threshold,
             arrive_pred=arrive_pred,
@@ -237,7 +237,7 @@ class OmniNavSlowFastSkill(BaseSkill):
     def _agent_yaw(self, map_metadata: Mapping[str, Any]) -> float:
         return float(map_metadata["agent_yaw"])
 
-    def _metadata_block(self, request: SkillRequest, key: str) -> Dict[str, Any]:
+    def _metadata_block(self, request: PolicyRequest, key: str) -> Dict[str, Any]:
         block: Dict[str, Any] = {}
         if request.observation is not None:
             value = request.observation.metadata.get(key)

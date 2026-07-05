@@ -13,8 +13,8 @@ import requests
 
 from i2o2i_nav.common.image_utils import image_to_base64
 from i2o2i_nav.common.logging import get_logger
-from i2o2i_nav.common.types import Pose, SkillRequest, SkillResponse
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.common.types import Pose, PolicyRequest, PolicyResponse
+from i2o2i_nav.policy.base import BasePolicy
 
 
 def _load_route_points(amap_route_path: Optional[str]) -> List[Tuple[float, float]]:
@@ -80,7 +80,7 @@ def ego_left_forward_to_global(ego_point: List[float], current_pose: Pose) -> Po
     return Pose(x=current_pose.x + dx, y=current_pose.y + dy, yaw=target_yaw)
 
 
-class SocialNavSkill(BaseSkill):
+class SocialNavPolicy(BasePolicy):
     """Adapter for SocialNav HTTP server."""
 
     name = "socialnav"
@@ -151,11 +151,11 @@ class SocialNavSkill(BaseSkill):
 
         return chosen
 
-    def act(self, request: SkillRequest) -> SkillResponse:
+    def act(self, request: PolicyRequest) -> PolicyResponse:
         if request.observation is None:
-            return SkillResponse(service_error="missing observation")
+            return PolicyResponse(service_error="missing observation")
         if request.target_xy is None:
-            return SkillResponse(service_error="missing target_xy")
+            return PolicyResponse(service_error="missing target_xy")
 
         pose = request.observation.pose
         target_xy = self._select_subgoal(pose, tuple(request.target_xy))
@@ -177,11 +177,11 @@ class SocialNavSkill(BaseSkill):
             resp.raise_for_status()
             data = resp.json()
         except requests.exceptions.ConnectionError as exc:
-            return SkillResponse(service_error=f"connection_error: {exc}", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error=f"connection_error: {exc}", latency_sec=time.time() - t0)
         except requests.exceptions.Timeout:
-            return SkillResponse(service_error="timeout", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error="timeout", latency_sec=time.time() - t0)
         except Exception as exc:
-            return SkillResponse(service_error=f"request_error: {exc}", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error=f"request_error: {exc}", latency_sec=time.time() - t0)
 
         latency = time.time() - t0
         model_output = data.get("model_output", {})
@@ -212,7 +212,7 @@ class SocialNavSkill(BaseSkill):
         waypoint_plan = [ego_left_forward_to_global(p, pose) for p in scaled]
         arrive_pred = _arrive_prob(model_output.get("arrive_pred"))
 
-        return SkillResponse(
+        return PolicyResponse(
             waypoint_plan=waypoint_plan,
             stop=arrive_pred > self.stop_threshold,
             arrive_pred=arrive_pred,

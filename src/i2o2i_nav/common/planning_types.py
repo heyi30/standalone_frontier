@@ -59,7 +59,7 @@ class SubTask:
     workflow_phase: WorkflowPhase
     instruction: str
     target: GroundedGoal
-    preferred_skill: str
+    preferred_policy: str
     preconditions: List[str] = field(default_factory=list)
     completion_criteria: List[str] = field(default_factory=list)
     required_evidence: List[str] = field(default_factory=list)
@@ -71,7 +71,7 @@ class SubTask:
             "workflow_phase": self.workflow_phase.value,
             "instruction": self.instruction,
             "target": self.target.to_dict(),
-            "preferred_skill": self.preferred_skill,
+            "preferred_policy": self.preferred_policy,
             "preconditions": self.preconditions,
             "completion_criteria": self.completion_criteria,
             "required_evidence": self.required_evidence,
@@ -85,7 +85,7 @@ class SubTask:
             workflow_phase=WorkflowPhase(data.get("workflow_phase", "exit_nav")),
             instruction=data.get("instruction", ""),
             target=GroundedGoal.from_dict(data.get("target", {})),
-            preferred_skill=data.get("preferred_skill", ""),
+            preferred_policy=data.get("preferred_policy", ""),
             preconditions=list(data.get("preconditions", [])),
             completion_criteria=list(data.get("completion_criteria", [])),
             required_evidence=list(data.get("required_evidence", [])),

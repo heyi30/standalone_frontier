@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from i2o2i_nav.common.types import Observation, SkillRequest
-from i2o2i_nav.skills.adapters.uninavid import image_to_base64
+from i2o2i_nav.common.types import Observation, PolicyRequest
+from i2o2i_nav.policy.adapters.uninavid import image_to_base64
 
 
-def build_uninavid_inputs(request: SkillRequest, config: Dict[str, Any]) -> Dict[str, Any]:
+def build_uninavid_inputs(request: PolicyRequest, config: Dict[str, Any]) -> Dict[str, Any]:
     if request.observation is None:
         raise ValueError("missing observation")
     instruction = request.instruction or config.get("default_instruction", "go forward")
@@ -21,7 +21,7 @@ def build_uninavid_inputs(request: SkillRequest, config: Dict[str, Any]) -> Dict
     }
 
 
-def build_socialnav_inputs(request: SkillRequest, config: Dict[str, Any]) -> Dict[str, Any]:
+def build_socialnav_inputs(request: PolicyRequest, config: Dict[str, Any]) -> Dict[str, Any]:
     if request.observation is None:
         raise ValueError("missing observation")
     if request.target_xy is None:

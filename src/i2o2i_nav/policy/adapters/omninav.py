@@ -11,8 +11,8 @@ import requests
 
 from i2o2i_nav.common.image_utils import image_to_base64
 from i2o2i_nav.common.logging import get_logger
-from i2o2i_nav.common.types import Pose, SkillRequest, SkillResponse
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.common.types import Pose, PolicyRequest, PolicyResponse
+from i2o2i_nav.policy.base import BasePolicy
 
 
 def _sigmoid(x: float) -> float:
@@ -86,7 +86,7 @@ def _ego_forward_left_to_global(ego_point: List[float], current_pose: Pose) -> P
     return Pose(x=current_pose.x + dx, y=current_pose.y + dy, yaw=target_yaw)
 
 
-class OmniNavSkill(BaseSkill):
+class OmniNavPolicy(BasePolicy):
     """Adapter for OmniNav HTTP server."""
 
     name = "omninav"
@@ -122,9 +122,9 @@ class OmniNavSkill(BaseSkill):
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    def act(self, request: SkillRequest) -> SkillResponse:
+    def act(self, request: PolicyRequest) -> PolicyResponse:
         if request.observation is None:
-            return SkillResponse(service_error="missing observation")
+            return PolicyResponse(service_error="missing observation")
 
         pose = request.observation.pose
         rgb_views = request.observation.metadata.get("rgb_views", {})
@@ -150,11 +150,11 @@ class OmniNavSkill(BaseSkill):
             resp.raise_for_status()
             data = resp.json()
         except requests.exceptions.ConnectionError as exc:
-            return SkillResponse(service_error=f"connection_error: {exc}", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error=f"connection_error: {exc}", latency_sec=time.time() - t0)
         except requests.exceptions.Timeout:
-            return SkillResponse(service_error="timeout", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error="timeout", latency_sec=time.time() - t0)
         except Exception as exc:
-            return SkillResponse(service_error=f"request_error: {exc}", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error=f"request_error: {exc}", latency_sec=time.time() - t0)
 
         latency = time.time() - t0
         mo = data.get("model_output", {})
@@ -180,7 +180,7 @@ class OmniNavSkill(BaseSkill):
             if flat.size:
                 recover_angle = float(flat[0])
 
-        return SkillResponse(
+        return PolicyResponse(
             waypoint_plan=waypoint_plan,
             stop=arrive > self.stop_threshold,
             arrive_pred=arrive,

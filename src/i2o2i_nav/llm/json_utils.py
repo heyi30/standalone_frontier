@@ -147,9 +147,9 @@ def validate_task_plan_json(data: Any) -> Dict[str, Any]:
         else:
             target_xy = None
 
-        preferred_skill = str(raw.get("preferred_skill", "")).lower()
-        if preferred_skill not in VALID_PREFERRED_SKILLS:
-            preferred_skill = ""
+        preferred_policy = str(raw.get("preferred_policy", "")).lower()
+        if preferred_policy not in VALID_PREFERRED_SKILLS:
+            preferred_policy = ""
 
         instruction = str(raw.get("instruction", "")).strip()
         confidence = _clamp(float(raw.get("confidence", 0.0)))
@@ -160,7 +160,7 @@ def validate_task_plan_json(data: Any) -> Dict[str, Any]:
             "target_type": target_type,
             "target": target,
             "target_xy": target_xy,
-            "preferred_skill": preferred_skill,
+            "preferred_policy": preferred_policy,
             "instruction": instruction,
             "confidence": confidence,
             "rationale": rationale,

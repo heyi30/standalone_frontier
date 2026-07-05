@@ -5,11 +5,11 @@ from __future__ import annotations
 import math
 from typing import Any, Dict
 
-from i2o2i_nav.common.types import ControlCommand, ControlMode, Pose, SkillRequest, SkillResponse
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.common.types import ControlCommand, ControlMode, Pose, PolicyRequest, PolicyResponse
+from i2o2i_nav.policy.base import BasePolicy
 
 
-class MockSkill(BaseSkill):
+class MockPolicy(BasePolicy):
     """Deterministic mock skill that navigates toward a target or follows discrete actions."""
 
     name = "mock"
@@ -24,11 +24,11 @@ class MockSkill(BaseSkill):
     def reset(self) -> None:
         self.steps = 0
 
-    def act(self, request: SkillRequest) -> SkillResponse:
+    def act(self, request: PolicyRequest) -> PolicyResponse:
         self.steps += 1
         obs = request.observation
         if obs is None:
-            return SkillResponse(service_error="missing observation")
+            return PolicyResponse(service_error="missing observation")
 
         target = request.target_xy
         if target is None and request.metadata.get("goal_name"):
@@ -45,7 +45,7 @@ class MockSkill(BaseSkill):
         if self.mode == "waypoint":
             yaw = math.atan2(dy, dx) if dist > 1e-6 else obs.pose.yaw
             waypoint = Pose(obs.pose.x + dx * 0.5, obs.pose.y + dy * 0.5, yaw)
-            return SkillResponse(
+            return PolicyResponse(
                 waypoint_plan=[waypoint],
                 stop=stop,
                 arrive_pred=1.0 if stop else 0.0,
@@ -54,7 +54,7 @@ class MockSkill(BaseSkill):
 
         # discrete mode
         if dist < self.config.get("stop_distance", 0.3):
-            return SkillResponse(
+            return PolicyResponse(
                 action_commands=["stop"],
                 action_magnitudes=self._mock_magnitudes(["stop"]),
                 stop=True,
@@ -71,7 +71,7 @@ class MockSkill(BaseSkill):
             action = "left"
         else:
             action = "right"
-        return SkillResponse(
+        return PolicyResponse(
             action_commands=[action],
             action_magnitudes=self._mock_magnitudes([action]),
             stop=False,

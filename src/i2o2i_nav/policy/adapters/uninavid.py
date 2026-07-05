@@ -11,8 +11,8 @@ import requests
 
 from i2o2i_nav.common.image_utils import image_to_base64
 from i2o2i_nav.common.logging import get_logger
-from i2o2i_nav.common.types import Pose, SkillRequest, SkillResponse
-from i2o2i_nav.skills.base import BaseSkill
+from i2o2i_nav.common.types import Pose, PolicyRequest, PolicyResponse
+from i2o2i_nav.policy.base import BasePolicy
 
 
 def _arrive_prob(raw: Any) -> float:
@@ -28,7 +28,7 @@ def _arrive_prob(raw: Any) -> float:
     return 1.0 / (1.0 + math.exp(-value))
 
 
-class UniNaVidSkill(BaseSkill):
+class UniNaVidPolicy(BasePolicy):
     """Adapter for UniNaVid HTTP server."""
 
     name = "uninavid"
@@ -55,9 +55,9 @@ class UniNaVidSkill(BaseSkill):
             except Exception as exc:
                 self.logger.warning(f"UniNaVid /reset failed: {exc}")
 
-    def act(self, request: SkillRequest) -> SkillResponse:
+    def act(self, request: PolicyRequest) -> PolicyResponse:
         if request.observation is None:
-            return SkillResponse(service_error="missing observation")
+            return PolicyResponse(service_error="missing observation")
 
         pose = request.observation.pose
         phase = ""
@@ -88,11 +88,11 @@ class UniNaVidSkill(BaseSkill):
             resp.raise_for_status()
             data = resp.json()
         except requests.exceptions.ConnectionError as exc:
-            return SkillResponse(service_error=f"connection_error: {exc}", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error=f"connection_error: {exc}", latency_sec=time.time() - t0)
         except requests.exceptions.Timeout:
-            return SkillResponse(service_error="timeout", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error="timeout", latency_sec=time.time() - t0)
         except Exception as exc:
-            return SkillResponse(service_error=f"request_error: {exc}", latency_sec=time.time() - t0)
+            return PolicyResponse(service_error=f"request_error: {exc}", latency_sec=time.time() - t0)
 
         latency = time.time() - t0
         model_output = data.get("model_output", {})
@@ -104,7 +104,7 @@ class UniNaVidSkill(BaseSkill):
 
         magnitudes = [self._action_magnitude(a) for a in actions]
 
-        return SkillResponse(
+        return PolicyResponse(
             action_commands=actions,
             action_magnitudes=magnitudes,
             stop="stop" in [a.lower() for a in actions] or arrive_pred > self.stop_threshold,
