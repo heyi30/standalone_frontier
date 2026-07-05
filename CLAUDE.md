@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Interaction Rules
+
+1. **不要擅自 git commit** — 只有在用户明确要求提交时才执行 `git commit`。可以 `git add`/`git mv` 暂存文件，但 commit 动作必须等用户指令。
+
 ## Build & Test
 
 ```bash
