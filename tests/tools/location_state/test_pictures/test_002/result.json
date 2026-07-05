@@ -1,0 +1,42 @@
+{
+  "image": "tests/tools/location_state/test_pictures/test_002/test.jpg",
+  "provider": "kimi",
+  "model": "moonshot-v1-8k-vision-preview",
+  "phase": "exit_nav",
+  "timing": {
+    "wall_ms": 4418.0,
+    "llm_latency_ms": 4415.9095287323
+  },
+  "tokens": {
+    "prompt_tokens": 1544,
+    "completion_tokens": 104,
+    "total_tokens": 1648
+  },
+  "result": {
+    "domain": "indoor",
+    "building": "unknown",
+    "floor": "2F",
+    "place": "corridor",
+    "confidence": 0.8,
+    "source": "llm",
+    "near_entrance": false,
+    "near_exit": false,
+    "latency_ms": 4415.9095287323,
+    "llm_evidence": "The image shows an indoor corridor with a sign indicating '2F', suggesting the second floor. There are no visible exits or entrances in the immediate vicinity."
+  },
+  "evidence": {
+    "pose": {
+      "x": 0.0,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "sim_region": {},
+    "source": "llm",
+    "llm_confidence": 0.8,
+    "llm_evidence": "The image shows an indoor corridor with a sign indicating '2F', suggesting the second floor. There are no visible exits or entrances in the immediate vicinity.",
+    "latency_ms": 4415.9095287323,
+    "model": "moonshot-v1-8k-vision-preview",
+    "near_entrance": false,
+    "near_exit": false
+  }
+}
