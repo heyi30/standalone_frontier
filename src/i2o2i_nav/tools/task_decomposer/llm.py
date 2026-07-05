@@ -23,29 +23,21 @@ from i2o2i_nav.llm.json_utils import (
 _logger = get_logger("coordinator.task_decomposer.llm")
 
 
-GOAL_SYSTEM_PROMPT = """You are a goal-grounding module for a vision-language navigation agent.
-Given the instruction, current location state, and scene metadata, ground the instruction to a concrete semantic target.
+COMBINED_SYSTEM_PROMPT = """You are a task-planning module for a vision-language navigation agent.
+Given the instruction, current location state, and scene metadata, ground the goal and produce a plan of subtasks.
 
 Respond with a single JSON object:
 {
-  "target_type": "poi" | "building" | "floor" | "coords" | "unknown",
-  "target": "<human-readable target name>",
-  "target_xy": [x, y] or null,
-  "confidence": 0.0 - 1.0,
-  "rationale": "<short explanation>"
-}
-
-Only output the JSON object."""
-
-
-PLAN_SYSTEM_PROMPT = """You are a task-decomposition module for a vision-language navigation agent.
-Given the instruction, grounded goal, and current location state, produce a plan of subtasks.
-
-Respond with a single JSON object:
-{
+  "goal": {
+    "target_type": "poi" | "building" | "floor" | "coords" | "unknown",
+    "target": "<human-readable target name>",
+    "target_xy": [x, y] or null,
+    "confidence": 0.0 - 1.0,
+    "rationale": "<short explanation>"
+  },
   "subtasks": [
     {
-      "workflow_phase": "exit_nav" | "outdoor_route" | "entrance_grounding" | "post_entry_nav" | "floor_transition" | "done",
+      "workflow_phase": "floor_transition" | "exit_nav" | "outdoor_route" | "entrance_grounding" | "post_entry_nav" | "done",
       "target_type": "poi" | "building" | "floor" | "coords" | "",
       "target": "<target name>",
       "target_xy": [x, y] or null,
@@ -57,11 +49,38 @@ Respond with a single JSON object:
   ]
 }
 
+Workflow phase rules:
+- floor_transition: navigate stairs/elevator to reach a different floor. Needed in
+  TWO situations:
+  (a) BEFORE exit_nav: if you are not yet on the exit floor of the current building,
+      e.g. 2F → 1F to reach the exit.
+  (b) AFTER entrance_grounding: if the target POI is on a different floor than the
+      entrance floor of the target building, e.g. enter at 1F but POI is on B1.
+- exit_nav: navigate to building exit door from inside. Needed when leaving a building
+  to go outdoors.
+- outdoor_route: navigate outdoor path/street between buildings. Needed when current
+  building != target building.
+- entrance_grounding: locate and enter the target building entrance from outside.
+  Needed when arriving at a building from outdoors.
+- post_entry_nav: navigate indoor from entrance to final destination within the same
+  building.
+- done: do NOT include — the final subtask already implies completion.
+
+CRITICAL: compare the "building" field in location_state with the target POI's
+"building" from scene metadata. If they differ, you MUST include exit_nav →
+outdoor_route → entrance_grounding. If they match, skip those steps.
+
 Only output the JSON object."""
 
 
 class LLMTaskDecomposer(TaskDecomposerProtocol):
-    """Ground goals and decompose tasks using an LLM."""
+    """Ground goals and decompose tasks using an LLM.
+
+    Uses a single combined LLM call for both goal grounding and task
+    decomposition.  When the cognitive-tool layer calls ``resolve_goal``
+    followed by ``decompose``, the second call returns a cached plan
+    (zero extra latency).
+    """
 
     def __init__(self, config: Dict[str, Any]):
         self.config = config
@@ -86,6 +105,12 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
             "post_entry_nav": "uninavid",
         })
 
+        # Cache to avoid a second LLM call when resolve_goal → decompose.
+        self._cached_plan: Optional[TaskPlan] = None
+        self._cached_goal: Optional[GroundedGoal] = None
+
+    # ── public API ────────────────────────────────────────────────────────
+
     def resolve_goal(
         self,
         instruction: str,
@@ -94,29 +119,114 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
         memory: Optional[LongHorizonMemory] = None,
     ) -> GroundedGoal:
         context = map_context or self.config.get("scene_metadata", {})
-        messages = self._build_goal_messages(instruction, location_state, context)
-
-        start = time.time()
         try:
-            raw = self.client.chat(messages, temperature=self.temperature, json_mode=True)
-            latency_ms = (time.time() - start) * 1000.0
-            parsed = extract_json(raw)
-            validated = validate_grounded_goal_json(parsed)
+            combined = self._call_combined(instruction, location_state, context)
         except Exception as exc:
             _logger.warning(f"LLM resolve_goal failed: {exc}")
+            self._cached_plan = None
             return self._fallback_goal(instruction, location_state, context, error=str(exc))
 
-        confidence = validated["confidence"]
+        goal_validated = combined["goal"]
+
+        confidence = goal_validated["confidence"]
         if confidence < self.min_goal_confidence:
             if self.allow_unknown_goal:
-                validated["target_type"] = "unknown"
-                validated["confidence"] = 0.0
+                goal_validated["target_type"] = "unknown"
+                goal_validated["confidence"] = 0.0
             else:
+                self._cached_plan = None
                 return self._fallback_goal(
                     instruction, location_state, context,
                     error=f"confidence {confidence} below threshold {self.min_goal_confidence}"
                 )
 
+        goal = self._build_goal(instruction, goal_validated, combined["latency_ms"], combined["raw"])
+        plan_validated = combined["plan"]
+        subtasks = [
+            self._to_subtask(idx, item)
+            for idx, item in enumerate(plan_validated["subtasks"])
+        ]
+        self._cached_plan = self._build_plan(
+            instruction, subtasks, combined["latency_ms"], combined["raw"],
+            goal_type=goal_validated["target_type"],
+        )
+        self._cached_goal = goal
+        return goal
+
+    def decompose(
+        self,
+        instruction: str,
+        location_state: LocationState,
+        grounded_goal: GroundedGoal,
+        memory: Optional[LongHorizonMemory] = None,
+    ) -> TaskPlan:
+        # Cache hit: resolve_goal already fetched the combined result.
+        if self._cached_plan is not None and self._cached_goal is not None:
+            plan = self._cached_plan
+            plan.evidence["source"] = "llm_cached"
+            self._cached_plan = None
+            self._cached_goal = None
+            return plan
+
+        # Cache miss: do a standalone combined call.
+        context = self.config.get("scene_metadata", {})
+        try:
+            combined = self._call_combined(instruction, location_state, context)
+        except Exception as exc:
+            _logger.warning(f"LLM decompose failed: {exc}")
+            return self._fallback_plan(instruction, location_state, grounded_goal, error=str(exc))
+
+        plan_validated = combined["plan"]
+        subtasks = [
+            self._to_subtask(idx, item)
+            for idx, item in enumerate(plan_validated["subtasks"])
+        ]
+        return self._build_plan(
+            instruction, subtasks, combined["latency_ms"], combined["raw"],
+            goal_type=grounded_goal.target_type,
+        )
+
+    # ── combined call ─────────────────────────────────────────────────────
+
+    def _call_combined(
+        self,
+        instruction: str,
+        location_state: LocationState,
+        context: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        messages = self._build_combined_messages(instruction, location_state, context)
+        start = time.time()
+        raw = self.client.chat(messages, temperature=self.temperature, json_mode=True)
+        latency_ms = (time.time() - start) * 1000.0
+        parsed = extract_json(raw)
+
+        goal_validated = validate_grounded_goal_json(parsed.get("goal", {}))
+        plan_validated = validate_task_plan_json({"subtasks": parsed.get("subtasks", [])})
+        return {"goal": goal_validated, "plan": plan_validated, "latency_ms": latency_ms, "raw": raw}
+
+    def _build_combined_messages(
+        self,
+        instruction: str,
+        location_state: LocationState,
+        context: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        text = (
+            f"Instruction: {instruction}\n"
+            f"Current location: domain={location_state.domain_state.value}, "
+            f"building={location_state.building_state.value}, floor={location_state.floor_state}, "
+            f"place={location_state.place_state}\n"
+            f"Scene metadata: {context}"
+        )
+        return [
+            {"role": "system", "content": COMBINED_SYSTEM_PROMPT},
+            {"role": "user", "content": text},
+        ]
+
+    # ── result builders ───────────────────────────────────────────────────
+
+    def _build_goal(
+        self, instruction: str, validated: Dict[str, Any], latency_ms: float, raw: str,
+    ) -> GroundedGoal:
         return GroundedGoal(
             raw_instruction=instruction,
             target_name=validated["target"],
@@ -135,49 +245,26 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
             },
         )
 
-    def decompose(
-        self,
-        instruction: str,
-        location_state: LocationState,
-        grounded_goal: GroundedGoal,
-        memory: Optional[LongHorizonMemory] = None,
+    def _build_plan(
+        self, instruction: str, subtasks: List[SubTask], latency_ms: float, raw: str,
+        goal_type: str = "",
     ) -> TaskPlan:
-        context = self.config.get("scene_metadata", {})
-        messages = self._build_plan_messages(instruction, location_state, grounded_goal, context)
-
-        start = time.time()
-        try:
-            raw = self.client.chat(messages, temperature=self.temperature, json_mode=True)
-            latency_ms = (time.time() - start) * 1000.0
-            parsed = extract_json(raw)
-            validated = validate_task_plan_json(parsed)
-        except Exception as exc:
-            _logger.warning(f"LLM decompose failed: {exc}")
-            return self._fallback_plan(instruction, location_state, grounded_goal, error=str(exc))
-
-        subtasks = [
-            self._to_subtask(idx, item)
-            for idx, item in enumerate(validated["subtasks"])
+        # Validate phases.
+        invalid_phases = [
+            s.workflow_phase.value for s in subtasks
+            if s.workflow_phase.value not in VALID_WORKFLOW_PHASES
         ]
-
-        # Validate phases are allowed.
-        invalid_phases = [s.workflow_phase.value for s in subtasks if s.workflow_phase.value not in VALID_WORKFLOW_PHASES]
         if invalid_phases:
-            return self._fallback_plan(
-                instruction, location_state, grounded_goal,
-                error=f"invalid workflow phases: {invalid_phases}"
-            )
+            raise ValueError(f"invalid workflow phases: {invalid_phases}")
 
-        # Low-confidence plan fallback.
         avg_confidence = sum(s.target.confidence for s in subtasks) / max(1, len(subtasks))
         if avg_confidence < self.min_plan_confidence:
-            return self._fallback_plan(
-                instruction, location_state, grounded_goal,
-                error=f"avg plan confidence {avg_confidence} below threshold {self.min_plan_confidence}"
+            raise ValueError(
+                f"avg plan confidence {avg_confidence} below threshold {self.min_plan_confidence}"
             )
 
-        # Block ungrounded goal.
-        if grounded_goal.target_type == "unknown" and subtasks:
+        # Block first subtask if goal is ungrounded.
+        if goal_type == "unknown" and subtasks:
             subtasks[0].status = "blocked"
             subtasks[0].preconditions.append("goal_must_be_grounded")
 
@@ -195,44 +282,6 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
                 "raw_response_preview": redact_image_base64(raw)[:500],
             },
         )
-
-    def _build_goal_messages(
-        self,
-        instruction: str,
-        location_state: LocationState,
-        context: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
-        text = (
-            f"Instruction: {instruction}\n"
-            f"Current location: domain={location_state.domain_state.value}, "
-            f"building={location_state.building_state.value}, floor={location_state.floor_state}, "
-            f"place={location_state.place_state}\n"
-            f"Scene metadata: {context}"
-        )
-        return [
-            {"role": "system", "content": GOAL_SYSTEM_PROMPT},
-            {"role": "user", "content": text},
-        ]
-
-    def _build_plan_messages(
-        self,
-        instruction: str,
-        location_state: LocationState,
-        grounded_goal: GroundedGoal,
-        context: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
-        text = (
-            f"Instruction: {instruction}\n"
-            f"Grounded goal: {grounded_goal.to_dict()}\n"
-            f"Current location: domain={location_state.domain_state.value}, "
-            f"building={location_state.building_state.value}, floor={location_state.floor_state}, "
-            f"place={location_state.place_state}\n"
-            f"Scene metadata: {context}"
-        )
-        return [
-            {"role": "system", "content": PLAN_SYSTEM_PROMPT},
-            {"role": "user", "content": text},
-        ]
 
     def _to_subtask(self, index: int, item: Dict[str, Any]) -> SubTask:
         phase_value = item["workflow_phase"]

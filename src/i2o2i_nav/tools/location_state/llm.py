@@ -31,6 +31,24 @@ Respond with a single JSON object matching this schema:
   "evidence": "<one-sentence visual or metadata rationale>"
 }
 
+Field definitions:
+- domain: "indoor" if you see walls, ceiling, floor, artificial lighting, furniture,
+  corridors, rooms, or staircases. "outdoor" if you see sky, natural light, vegetation,
+  roads, sidewalks, open spaces, or building exteriors. "unknown" if ambiguous (e.g.
+  atrium, covered walkway, doorway threshold).
+- floor: infer from visual cues ONLY if explicit — look carefully for floor number
+  markers on walls, doors, or elevator/stairwell signage (e.g. "2F", "1F", "B1",
+  "Level 2"). These are often small text or stickers. If no explicit floor marker
+  is visible, always return "unknown". Do NOT guess from window views or decor.
+- near_exit: true ONLY when you see clear evidence of a building exit — an EXIT sign,
+  daylight streaming through a doorway, a glass door revealing outdoor scenery, or an
+  open door leading directly outside. A generic interior door or a door at the end of
+  a hallway is NOT an exit.
+- near_entrance: true ONLY when you are near a building entrance from the outside
+  (street/plaza side), looking toward the building doorway. If you are already inside,
+  near_entrance should typically be false.
+- If a field cannot be reliably determined, prefer "unknown" or false over guessing.
+
 Only output the JSON object."""
 
 
