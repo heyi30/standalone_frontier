@@ -67,7 +67,7 @@ P5 benchmark schema、IsaacSim/3DGS env adapter、batch runner、`EntranceGround
 
 - LLM **不直接输出**速度、转角、waypoint 等 `ControlCommand`；
 - 阶段切换必须经 `TransitionVerifier` 验证；
-- `SkillResponse.stop` 只是完成候选，不等于子任务完成。
+- `PolicyResponse.stop` 只是完成候选，不等于子任务完成。
 
 ---
 
@@ -208,10 +208,10 @@ I2O2I/
 
 | 子包 | 核心文件 | 职责 |
 |------|----------|------|
-| `agent/` | `i2o2i_agent.py`, `brain_agent.py`, `skill_runner.py`, `workflow_executor.py` | 顶层 episode 运行器。`I2O2IAgent` 是 brain-first 长程 runner（slow system）；`BrainAgent` 通过 LLM 输出结构化 action（provider 无关）；`SkillRunner` 直接运行单个 VLN skill（fast system）；`WorkflowExecutor` 执行当前 `SubTask` 的 workflow |
-| `common/` | `types.py`, `planning_types.py`, `logging.py`, `image_utils.py`, `utils.py`, `route.py` | 数据契约：`DomainState`、`BuildingState`、`WorkflowPhase`、`GroundedGoal`、`SubTask`、`TaskPlan`、`ExecutiveAction`、`CognitiveToolCall/Result`、`Observation`、`ControlCommand`、`SkillRequest/Response`、`EpisodeSummary`、敏感信息 redaction、图像工具等 |
+| `agent/` | `i2o2i_agent.py`, `brain_agent.py`, `policy_runner.py`, `workflow_executor.py` | 顶层 episode 运行器。`I2O2IAgent` 是 brain-first 长程 runner（slow system）；`BrainAgent` 通过 LLM 输出结构化 action（provider 无关）；`PolicyRunner` 直接运行单个 VLN skill（fast system）；`WorkflowExecutor` 执行当前 `SubTask` 的 workflow |
+| `common/` | `types.py`, `planning_types.py`, `logging.py`, `image_utils.py`, `utils.py`, `route.py` | 数据契约：`DomainState`、`BuildingState`、`WorkflowPhase`、`GroundedGoal`、`SubTask`、`TaskPlan`、`ExecutiveAction`、`CognitiveToolCall/Result`、`Observation`、`ControlCommand`、`PolicyRequest/Response`、`EpisodeSummary`、敏感信息 redaction、图像工具等 |
 | `control/` | `local_controller.py`, `controller_strategy.py` | 把 skill 输出（waypoint plan 或离散动作）转成统一 `ControlCommand`；支持显式物理量（meters/radians）与 legacy 固定速度 fallback |
-| `coordinator/` | `cognitive_tools.py`, `task_decomposer/`, `location_state/`, `transition_verifier.py`, `memory.py`, `skill_router.py`, `progress_monitor.py`, `recovery.py` | 跨接口协调：`CognitiveToolRegistry` 执行 brain agent 请求的工具；`TaskDecomposer`（rule / llm / hybrid）生成 `TaskPlan`；`LocationStateEstimator`（rule / llm / hybrid）估计域/建筑/楼层；`TransitionVerifier` 验证阶段切换；`LongHorizonMemory` 保存 portal/入口/失败证据；`SkillRouter` 选 workflow/skill；`ProgressMonitor` 检测 stuck；`RecoveryManager` 生成恢复命令 |
+| `tools/` | `cognitive_tools.py`, `task_decomposer/`, `location_state/`, `transition_verifier.py`, `memory.py`, `skill_router.py`, `progress_monitor.py`, `recovery.py` | 跨接口协调：`CognitiveToolRegistry` 执行 brain agent 请求的工具；`TaskDecomposer`（rule / llm / hybrid）生成 `TaskPlan`；`LocationStateEstimator`（rule / llm / hybrid）估计域/建筑/楼层；`TransitionVerifier` 验证阶段切换；`LongHorizonMemory` 保存 portal/入口/失败证据；`PolicyRouter` 选 workflow/policy；`ProgressMonitor` 检测 stuck；`RecoveryManager` 生成恢复命令 |
 | `llm/` | `base.py`, `factory.py`, `openai_compatible_client.py`, `openai_client.py`, `kimi_client.py`, `deepseek_client.py`, `qwen_client.py`, `anthropic_client.py` | LLM 客户端抽象、工厂与多 provider 实现；OpenAI-compatible 客户端共用同一协议，Anthropic 单独实现 |
 | `recording/` | `event_recorder.py`, `frame_recorder.py`, `video_recorder.py` | 输出 `trace.jsonl`、帧、视频、`summary.json`、`analysis_report.md` |
 | `sim/` | `base.py`, `factory.py`, `mock.py`, `isaac_env.py`, `isaac/` | 仿真器抽象与工厂；`MockSimulator` 用于回归测试；`IsaacSimSimulator` 与 `i2o2i_nav.sim.isaac.*` 原生对接 IsaacSim |
@@ -222,7 +222,7 @@ I2O2I/
 
 | 运行器 | 入口脚本 | 用途 | 任务配置特征 |
 |--------|----------|------|--------------|
-| SkillRunner | `scripts/run/run_task.py` | 单个 VLN skill / policy smoke test | 不含 `workflows` 字段 |
+| PolicyRunner | `scripts/run/run_task.py` | 单个 VLN skill / policy smoke test | 不含 `workflows` 字段 |
 | I2O2IAgent | `scripts/run/run_task.py` | 完整 workflow / brain agent 长程任务 | 含 `workflows` 字段 |
 
 `scripts/run/run_task.py` 是唯一任务入口。建议优先通过 `scripts/run/single_policy/*.sh` 或 `scripts/run/workflows/*.sh` 调用，环境变量（`MAX_STEPS`、`ISAAC_GPU`、`OUT_DIR` 等）已经封装好。

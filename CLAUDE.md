@@ -26,7 +26,7 @@ All scripts are under `scripts/run/`. `run_task.py` is the single native entry p
 
 | Runner | Entry | Purpose |
 |--------|-------|---------|
-| SkillRunner | `scripts/run/run_task.py` | Single-skill tasks without `workflows` |
+| PolicyRunner | `scripts/run/run_task.py` | Single-skill tasks without `workflows` |
 | I2O2IAgent | `scripts/run/run_task.py` | Long-horizon workflow tasks with `workflows` |
 
 ```bash
@@ -80,26 +80,26 @@ Natural language instruction
 Each step runs the current `SubTask` through its assigned workflow:
 
 1. **Estimate location** → `LocationStateEstimator.estimate()` reads sim region metadata
-2. **Workflow step** → `WorkflowExecutor.run_step()` delegates to the active `Workflow.run_step()`, which calls a `BaseSkill.act()` → returns `SkillResponse` → `LocalController.update()` converts to `ControlCommand`
+2. **Workflow step** → `WorkflowExecutor.run_step()` delegates to the active `Workflow.run_step()`, which calls a `BasePolicy.act()` → returns `PolicyResponse` → `LocalController.update()` converts to `ControlCommand`
 3. **Simulate** → `sim.step(command)`
 4. **Progress check** → `ProgressMonitor.update()` detects stuck/loop warnings
 5. **Transition verify** → If `completion_candidate`, `TransitionVerifier` runs both `is_subgoal_completed()` and `can_switch()` before authorizing the handoff
 6. **Brain decide** → `BrainAgent`/deterministic `decide_next()` issues next `ExecutiveAction`
 
 ### Critical constraint
-`SkillResponse.stop=True` does NOT directly trigger a workflow switch. The verifier must confirm domain/building/floor state. The brain agent never outputs `ControlCommand` directly — all navigation goes through workflows → skills → controller.
+`PolicyResponse.stop=True` does NOT directly trigger a workflow switch. The verifier must confirm domain/building/floor state. The brain agent never outputs `ControlCommand` directly — all navigation goes through workflows → skills → controller.
 
 ## Code Layout
 
 - **`src/i2o2i_nav/`** — I2O2I native runtime: agent brain, cognitive tools, coordinator, workflows, skills, and sim adapters.
-- **`scripts/run/run_task.py`** — Single native task entry point; selects `SkillRunner` for single-skill tasks and `I2O2IAgent` for workflow tasks.
+- **`scripts/run/run_task.py`** — Single native task entry point; selects `PolicyRunner` for single-skill tasks and `I2O2IAgent` for workflow tasks.
 - **`tests/test_no_d2d_runtime_imports.py`** — AST scan that enforces no `d2d_navagent` imports in `src/i2o2i_nav` or `scripts/run`.
 
 ## Configuration Convention
 
 Everything is YAML-driven. Task configs (under `configs/tasks/`) define the full episode: sim, skills, workflows, coordinator, scene metadata. Env vars (`KIMI_API_KEY`, `UNINAVID_SERVER_URL`, `SOCIALNAV_SERVER_URL`) inject secrets and endpoints at runtime — never hardcode.
 
-Mock mode (`--mock` flag) sets `sim.backend = "mock"` and uses `MockSkill` / `MockSimulator`, requiring no GPU, checkpoint, or external HTTP services.
+Mock mode (`--mock` flag) sets `sim.backend = "mock"` and uses `MockPolicy` / `MockSimulator`, requiring no GPU, checkpoint, or external HTTP services.
 
 `configs/sim/isaac_3dgs.yaml` stores IsaacSim scene/runtime settings and UDP gamepad camera viewer launch settings, including `usd_path`, GPU, dt, warmup, UDP bind host/port/client, start pose, control speed parameters, and `udp_gamepad_camera.height_probe` height-hold settings. The native IsaacSim ghost-camera rig supports front/back/left/right views using yaw offsets `0/180/+90/-90` degrees when `camera.single_view: false`; `rgb_views` then contains `front`, `back`, `left`, and `right`. The UDP viewer still drives one interactive viewport camera. The viewer uses `+x=front/+y=left/+z=up`, raycasts downward from `0.2m` below the camera to adjust only camera `z`, targeting `1.0m` above ground with a `0.05m` deadzone and `0.1` correction ratio. The viewer status line includes `ground_m`, `z_corr_m`, `avg_loop_ms`, and `avg_isaac_step_ms`.
 
@@ -116,7 +116,7 @@ Defined in `src/i2o2i_nav/common/types.py` and `planning_types.py`. All are `@da
 - **`GroundedGoal`** → **`SubTask`** → **`TaskPlan`** — hierarchical task decomposition
 - **`ExecutiveAction`** — structured LLM output: action type + optional tool call / subtask selection
 - **`CognitiveToolCall`** / **`CognitiveToolResult`** — tool dispatch envelope
-- **`SkillRequest`** / **`SkillResponse`** — skill I/O with observation, target_xy, waypoints, actions, and optional `action_magnitudes`
+- **`PolicyRequest`** / **`PolicyResponse`** — skill I/O with observation, target_xy, waypoints, actions, and optional `action_magnitudes`
 - **`ControlCommand`** — low-level v/w/stop for the simulator
 - **`WorkflowResult`** / **`WorkflowStepResult`** — workflow execution outputs
 
@@ -136,4 +136,4 @@ Every run produces at minimum in `--out-dir`:
 - **IsaacSim**: `/home/ps/sources/isaacsim_5.1.0/python.sh`
 - **USD scenes**: migrated to `assets/scenes/` in this repository
 
-The I2O2I code only communicates with these via HTTP adapters (`src/i2o2i_nav/skills/adapters/`); no model code is vendored.
+The I2O2I code only communicates with these via HTTP adapters (`src/i2o2i_nav/policy/adapters/`); no model code is vendored.

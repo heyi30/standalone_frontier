@@ -30,6 +30,6 @@
 
 ## 交接原则
 
-- `SkillResponse.stop=True` 不能直接切换 workflow，必须经 `TransitionVerifier`
+- `PolicyResponse.stop=True` 不能直接切换 workflow，必须经 `TransitionVerifier`
 - Brain agent 不直接产生 `ControlCommand`，不绕过 verifier
 - 真实失败、false transition、wrong entrance 必须进入 trace 和 metrics，不能用几何 fallback 伪造成功
