@@ -2,3 +2,5 @@ out/
 .pytest_cache/
 assets/
 *.pyc
+__pycache__/
+tests/tools/**/result_*.json
