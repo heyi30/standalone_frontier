@@ -123,7 +123,13 @@ def test_factory_hybrid_backend():
 
 
 def test_llm_resolve_goal_valid_json():
-    response = '{"target_type": "poi", "target": "星巴克", "target_xy": [18.0, 2.5], "confidence": 0.9, "rationale": "matched POI"}'
+    response = (
+        '{"goal": {"target_type": "poi", "target": "星巴克", "target_xy": [18.0, 2.5], '
+        '"confidence": 0.9, "rationale": "matched POI"}, '
+        '"subtasks": [{"workflow_phase": "floor_transition", "target_type": "floor", '
+        '"target": "1F", "target_xy": null, "preferred_policy": "uninavid", '
+        '"instruction": "go to 1F", "confidence": 0.9, "rationale": "need exit floor"}]}'
+    )
     fake = FakeLLMClient([response])
     dec = LLMTaskDecomposer({"llm": {}})
     dec.client = fake
