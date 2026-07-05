@@ -1,11 +1,11 @@
 # Cognitive Coordination 组件构建计划
 
-参考 `src/i2o2i_nav/coordinator/task_decomposer/` 与 `src/i2o2i_nav/coordinator/location_state/` 的子包拆分模式，将 `SpatialGrounding`、`LongHorizonMemory`、`SpatialMemory`、`TransitionVerifier` 四个组件按统一结构实现/重构。
+参考 `src/i2o2i_nav/tools/task_decomposer/` 与 `src/i2o2i_nav/tools/location_state/` 的子包拆分模式，将 `SpatialGrounding`、`LongHorizonMemory`、`SpatialMemory`、`TransitionVerifier` 四个组件按统一结构实现/重构。
 
 ## 目标结构
 
 ```text
-src/i2o2i_nav/coordinator/
+src/i2o2i_nav/tools/
 ├── location_state/              # 已存在
 ├── task_decomposer/             # 已存在
 ├── spatial_grounding/           # 新建
@@ -149,7 +149,7 @@ class SpatialMemoryProtocol(ABC):
 ## 3. LongHorizonMemory
 
 ### 3.1 现状
-当前为 `src/i2o2i_nav/coordinator/memory.py` 中的单一 `LongHorizonMemory` dataclass。
+当前为 `src/i2o2i_nav/tools/memory.py` 中的单一 `LongHorizonMemory` dataclass。
 
 ### 3.2 目标
 保留当前 episode 级语义，但拆分为子包，并为后续 rule/llm 后端扩展留出接口。
@@ -207,7 +207,7 @@ class LongHorizonMemoryProtocol(ABC):
 1. 将 `memory.py` 中的 `LongHorizonMemory` 改名为 `RuleLongHorizonMemory` 放入 `long_horizon_memory/rule.py`。
 2. 在 `long_horizon_memory/base.py` 定义 `LongHorizonMemoryProtocol`。
 3. `long_horizon_memory/factory.py` 提供 `create_long_horizon_memory(config)`，默认 backend `rule`。
-4. 更新所有 `from i2o2i_nav.coordinator.memory import LongHorizonMemory` 为 `from i2o2i_nav.coordinator.long_horizon_memory import LongHorizonMemoryProtocol, create_long_horizon_memory`。
+4. 更新所有 `from i2o2i_nav.tools.memory import LongHorizonMemory` 为 `from i2o2i_nav.tools.long_horizon_memory import LongHorizonMemoryProtocol, create_long_horizon_memory`。
 5. 将 `LongHorizonMemory` 作为 `RuleLongHorizonMemory` 的别名或保持 dataclass 名称不变以兼容历史调用。
 
 ---
@@ -215,7 +215,7 @@ class LongHorizonMemoryProtocol(ABC):
 ## 4. TransitionVerifier
 
 ### 4.1 现状
-当前为 `src/i2o2i_nav/coordinator/transition_verifier.py` 中的单一 `TransitionVerifier` 类。
+当前为 `src/i2o2i_nav/tools/transition_verifier.py` 中的单一 `TransitionVerifier` 类。
 
 ### 4.2 目标
 拆分为子包，支持 rule 与 llm/hybrid 后端。当前 rule 实现保留为默认。
@@ -254,7 +254,7 @@ class TransitionVerifierProtocol(ABC):
         workflow: WorkflowPhase,
         observation: Observation,
         location_state: LocationState,
-        skill_response: SkillResponse,
+        policy_response: PolicyResponse,
         spatial_memory: Optional[SpatialMemoryProtocol] = None,
         context: Optional[Dict[str, Any]] = None,
     ) -> TransitionVerdict: ...
@@ -288,7 +288,7 @@ class TransitionVerifierProtocol(ABC):
 - `SpatialMemoryEntry`
 
 ### 5.2 CognitiveTools 更新
-`src/i2o2i_nav/coordinator/cognitive_tools.py` 中的 `CognitiveToolRegistry` 需支持新增组件：
+`src/i2o2i_nav/tools/cognitive_tools.py` 中的 `CognitiveToolRegistry` 需支持新增组件：
 
 - `spatial_grounding`
 - `spatial_memory`
