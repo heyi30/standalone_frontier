@@ -52,18 +52,43 @@ def test_camera_z_correction_moves_down_when_camera_is_too_high() -> None:
     assert correction == pytest.approx(-0.02)
 
 
-def test_read_lidar_distance_uses_nearest_valid_depth() -> None:
-    class FakeLidar:
-        def get_current_frame(self) -> dict[str, list[list[float]]]:
-            return {"depth": [[65535.0, 1.2], [0.0, 0.9]]}
+def test_ground_probe_origin_uses_pose_and_mount_offset() -> None:
+    class FakePose:
+        def get_pos_rot(self) -> tuple[list[float], list[float]]:
+            return [1.0, 2.0, 3.0], [0.0, 0.0, 0.0]
 
-    assert viewer.read_lidar_distance_m(FakeLidar(), max_range_m=10.0) == 0.9
+    origin = viewer.ground_probe_origin(FakePose(), mount_offset_m=0.5)
+    assert origin == pytest.approx([1.0, 2.0, 2.5])
 
 
-def test_update_camera_z_from_lidar_returns_lidar_data_and_applies_z_only() -> None:
-    class FakeLidar:
-        def get_current_frame(self) -> dict[str, list[list[float]]]:
-            return {"depth": [[0.6]]}
+def test_raycast_down_distance_returns_hit_distance_and_path() -> None:
+    class FakeSceneQuery:
+        def raycast_closest(self, origin, direction, max_range):
+            return {"hit": True, "distance": 0.6, "rigidBody": "/World/Ground"}
+
+    distance_m, hit_path = viewer.raycast_down_distance(
+        [0.0, 0.0, 1.0], max_range_m=10.0, scene_query=FakeSceneQuery()
+    )
+    assert distance_m == pytest.approx(0.6)
+    assert hit_path == "/World/Ground"
+
+
+def test_raycast_down_distance_returns_none_when_no_hit() -> None:
+    class FakeSceneQuery:
+        def raycast_closest(self, origin, direction, max_range):
+            return {"hit": False}
+
+    distance_m, hit_path = viewer.raycast_down_distance(
+        [0.0, 0.0, 1.0], max_range_m=10.0, scene_query=FakeSceneQuery()
+    )
+    assert distance_m is None
+    assert hit_path is None
+
+
+def test_update_camera_z_from_ground_probe_returns_distance_and_applies_z_only() -> None:
+    class FakeSceneQuery:
+        def raycast_closest(self, origin, direction, max_range):
+            return {"hit": True, "distance": 0.6, "rigidBody": "/World/Ground"}
 
     class FakePose:
         def __init__(self) -> None:
@@ -76,9 +101,8 @@ def test_update_camera_z_from_lidar_returns_lidar_data_and_applies_z_only() -> N
             self.pos = [x, y, z]
 
     pose = FakePose()
-    update = viewer.update_camera_z_from_lidar(
+    update = viewer.update_camera_z_from_ground_probe(
         pose,
-        FakeLidar(),
         {
             "max_range_m": 10.0,
             "mount_offset_m": 0.2,
@@ -86,6 +110,7 @@ def test_update_camera_z_from_lidar_returns_lidar_data_and_applies_z_only() -> N
             "deadzone_m": 0.05,
             "correction_ratio": 0.1,
         },
+        scene_query=FakeSceneQuery(),
     )
 
     assert update.distance_m == pytest.approx(0.6)
