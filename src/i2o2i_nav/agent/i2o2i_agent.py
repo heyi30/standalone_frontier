@@ -134,8 +134,8 @@ class I2O2IAgent:
         sim_config = self.task_config.get("sim", {"backend": "mock"})
         self.sim = create_simulator(sim_config)
 
-        skills_config = self.task_config.get("skills", {})
-        self.workflow_registry = WorkflowRegistry(self.task_config, skills_config)
+        policy_config = self.task_config.get("policy", {})
+        self.workflow_registry = WorkflowRegistry(self.task_config, policy_config)
         self.workflow_executor = WorkflowExecutor(self.workflow_registry, self.controller)
 
     def run(self, max_steps: int = 200) -> EpisodeSummary:

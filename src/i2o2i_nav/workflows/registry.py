@@ -38,9 +38,9 @@ class WorkflowRegistry:
         "post_entry_nav": ExitNavWorkflow,  # placeholder
     }
 
-    def __init__(self, task_config: Dict[str, Any], skills_config: Dict[str, Any]):
+    def __init__(self, task_config: Dict[str, Any], policy_config: Dict[str, Any]):
         self.task_config = task_config
-        self.skills_config = skills_config
+        self.policy_config = policy_config
         self.workflow_cfg = task_config.get("workflows", {})
         self.policy_preferences = task_config.get("coordinator", {}).get("policy_router", {})
         self._cache: Dict[str, Workflow] = {}
@@ -54,7 +54,7 @@ class WorkflowRegistry:
             raise ValueError(f"No workflow registered for phase: {phase_name}")
 
         skill_name = subtask.preferred_policy or self.get_default_skill(phase_name)
-        skill_config = self.skills_config.get(skill_name, {"name": skill_name})
+        skill_config = self.policy_config.get(skill_name, {"name": skill_name})
         skill = create_policy(skill_name, skill_config)
 
         wf_cls = self.WORKFLOW_MAP[phase_name]
