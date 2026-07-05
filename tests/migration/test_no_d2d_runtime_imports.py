@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src" / "i2o2i_nav"
 SCRIPTS_ROOT = REPO_ROOT / "scripts" / "run"
 TESTS_ROOT = REPO_ROOT / "tests"

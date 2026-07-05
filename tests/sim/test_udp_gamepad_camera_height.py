@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "tools" / "launch_isaac_udp_gamepad_camera.py"
+SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "tools" / "launch_isaac_udp_gamepad_camera.py"
 SPEC = importlib.util.spec_from_file_location("launch_isaac_udp_gamepad_camera", SCRIPT_PATH)
 assert SPEC is not None
 viewer = importlib.util.module_from_spec(SPEC)
