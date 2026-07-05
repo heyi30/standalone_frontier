@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from i2o2i_nav.common.types import ControlCommand, LocationState, WorkflowPhase
+from i2o2i_nav.common.types import ControlCommand, LocationState, Pose, WorkflowPhase
 
 
 @dataclass
@@ -253,3 +253,110 @@ def _to_serializable(obj: Any) -> Any:
     if isinstance(obj, WorkflowPhase):
         return obj.value
     return obj
+
+
+# ── Spatial types ──────────────────────────────────────────────────────────
+
+
+@dataclass
+class SpatialEntityCandidate:
+    """A candidate spatial entity matched to a semantic target."""
+
+    entity_id: str
+    entity_type: str
+    name: str = ""
+    pose: Optional[Pose] = None
+    region: Dict[str, Any] = field(default_factory=dict)
+    confidence: float = 0.0
+    source: str = "unknown"
+    evidence: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "entity_id": self.entity_id,
+            "entity_type": self.entity_type,
+            "name": self.name,
+            "pose": self.pose.to_dict() if self.pose else None,
+            "region": self.region,
+            "confidence": self.confidence,
+            "source": self.source,
+            "evidence": self.evidence,
+        }
+
+
+@dataclass
+class GroundedSpatialEntities:
+    """Semantic targets grounded to visual/map entity candidates."""
+
+    raw_instruction: str = ""
+    candidates: List[SpatialEntityCandidate] = field(default_factory=list)
+    selected_entity_id: Optional[str] = None
+    confidence: float = 0.0
+    evidence: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "raw_instruction": self.raw_instruction,
+            "candidates": [c.to_dict() for c in self.candidates],
+            "selected_entity_id": self.selected_entity_id,
+            "confidence": self.confidence,
+            "evidence": self.evidence,
+        }
+
+
+@dataclass
+class EntityMatchResult:
+    """Result of matching a specific entity type against candidates."""
+
+    entity_id: Optional[str]
+    entity_type: str
+    confidence: float
+    source: str
+    reason: str = ""
+    evidence: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "entity_id": self.entity_id,
+            "entity_type": self.entity_type,
+            "confidence": self.confidence,
+            "source": self.source,
+            "reason": self.reason,
+            "evidence": self.evidence,
+        }
+
+
+@dataclass
+class SpatialMemoryEntry:
+    """A remembered spatial entity with topology and visitation state."""
+
+    entity_id: str
+    entity_type: str
+    name: str = ""
+    building: str = "unknown"
+    floor: str = "unknown"
+    pose: Optional[Pose] = None
+    region: Dict[str, Any] = field(default_factory=dict)
+    confidence: float = 0.0
+    visited_count: int = 0
+    invalid: bool = False
+    invalid_reason: str = ""
+    source: str = "unknown"
+    evidence: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "entity_id": self.entity_id,
+            "entity_type": self.entity_type,
+            "name": self.name,
+            "building": self.building,
+            "floor": self.floor,
+            "pose": self.pose.to_dict() if self.pose else None,
+            "region": self.region,
+            "confidence": self.confidence,
+            "visited_count": self.visited_count,
+            "invalid": self.invalid,
+            "invalid_reason": self.invalid_reason,
+            "source": self.source,
+            "evidence": self.evidence,
+        }
