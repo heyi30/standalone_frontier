@@ -163,4 +163,4 @@ def test_hybrid_conflict_marks_unknown():
     region = {"domain": "indoor", "building": "source_building", "floor": "1F"}
     state = est.estimate(obs, region)
     assert state.domain_state == DomainState.UNKNOWN
-    assert state.evidence["conflicts"] == ["domain"]
+    assert state.evidence["conflicts"] == ["domain", "building"]

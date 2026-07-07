@@ -23,8 +23,8 @@ from i2o2i_nav.llm.json_utils import (
 _logger = get_logger("coordinator.task_decomposer.llm")
 
 
-COMBINED_SYSTEM_PROMPT = """You are a task-planning module for a vision-language navigation agent.
-Given the instruction, current location state, and scene metadata, ground the goal and produce a plan of subtasks.
+COMBINED_SYSTEM_PROMPT = """You are a conservative task-planning module for an indoor-to-outdoor-to-indoor vision-language navigation agent.
+Given the instruction, current location state, and scene metadata, ground the goal and produce an executable plan of subtasks.
 
 Respond with a single JSON object:
 {
@@ -66,9 +66,39 @@ Workflow phase rules:
   building.
 - done: do NOT include — the final subtask already implies completion.
 
-CRITICAL: compare the "building" field in location_state with the target POI's
-"building" from scene metadata. If they differ, you MUST include exit_nav →
-outdoor_route → entrance_grounding. If they match, skip those steps.
+Goal grounding rules:
+- Use scene_metadata.pois as the primary source for POI targets. Match by exact name,
+  substring, alias, or clear semantic equivalent in the instruction.
+- If a matched POI has "xy", copy it to goal.target_xy and the relevant subtask target_xy.
+- If a matched POI has "building" or "floor", use those values when deciding subtasks.
+- If no POI/building/floor can be grounded from instruction and metadata, set
+  goal.target_type="unknown", goal.target="", goal.target_xy=null, confidence=0.0,
+  and return one blocked/low-confidence first subtask with a rationale explaining
+  missing grounding evidence.
+
+Planning rules:
+- Compare current location_state.building with the target building from scene metadata.
+  Valid location_state building values are "source_building", "target_building",
+  "other_building", and "unknown".
+- If current building and target building differ, include this sequence in order:
+  exit_nav → outdoor_route → entrance_grounding. If current floor is not the exit
+  floor, put floor_transition before exit_nav.
+- If current location is already outdoor, start with outdoor_route unless the agent is
+  already at the target entrance.
+- If current building already equals target building, skip exit_nav/outdoor_route/
+  entrance_grounding and plan only required floor_transition/post_entry_nav.
+- If target floor differs from current/entrance floor, include floor_transition before
+  post_entry_nav.
+- Never include duplicate consecutive phases. Never include "done".
+- Use preferred_policy exactly as follows unless scene metadata says otherwise:
+  floor_transition=uninavid, exit_nav=uninavid, outdoor_route=socialnav,
+  entrance_grounding=uninavid, post_entry_nav=uninavid.
+
+Output constraints:
+- Return only valid JSON, no markdown, no comments, no trailing commas.
+- Each subtask instruction should be short and directly executable by the selected policy.
+- Confidence must be conservative: >=0.8 only when metadata strongly grounds the target;
+  0.4-0.7 for plausible partial grounding; <0.4 for weak grounding.
 
 Only output the JSON object."""
 
@@ -210,13 +240,17 @@ class LLMTaskDecomposer(TaskDecomposerProtocol):
         location_state: LocationState,
         context: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
-        text = (
-            f"Instruction: {instruction}\n"
-            f"Current location: domain={location_state.domain_state.value}, "
-            f"building={location_state.building_state.value}, floor={location_state.floor_state}, "
-            f"place={location_state.place_state}\n"
-            f"Scene metadata: {context}"
-        )
+        text = "\n".join([
+            f"Instruction: {instruction}",
+            "Current location_state:",
+            f"- domain: {location_state.domain_state.value}",
+            f"- building: {location_state.building_state.value}",
+            f"- floor: {location_state.floor_state}",
+            f"- place: {location_state.place_state}",
+            "Scene metadata:",
+            f"{context}",
+            "Return the combined goal + subtasks JSON now.",
+        ])
         return [
             {"role": "system", "content": COMBINED_SYSTEM_PROMPT},
             {"role": "user", "content": text},

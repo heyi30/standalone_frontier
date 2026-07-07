@@ -16,14 +16,14 @@ from i2o2i_nav.llm.json_utils import extract_json, validate_location_state_json
 _logger = get_logger("coordinator.location_state.llm")
 
 
-SYSTEM_PROMPT = """You are a location-state estimator for a vision-language navigation agent.
-Given the current front-facing camera image and optional metadata, estimate the agent's location state.
+SYSTEM_PROMPT = """You are a conservative location-state estimator for an indoor-to-outdoor-to-indoor vision-language navigation agent.
+Given the current front-facing camera image and optional simulator metadata, estimate the agent's location state.
 
 Respond with a single JSON object matching this schema:
 {
-  "domain": "indoor" | "outdoor" | "unknown",
-  "building": "source" | "target" | "other" | "unknown",
-  "floor": "1F" | "2F" | "3F" | "4F" | "B1" | "unknown",
+  "domain": "indoor" | "outdoor" | "transition" | "semi_outdoor" | "unknown",
+  "building": "source_building" | "target_building" | "other_building" | "unknown",
+  "floor": "1F" | "2F" | "3F" | "4F" | "B1" | "outdoor" | "unknown",
   "place": "<short semantic place name, e.g. corridor, lobby, street, plaza, entrance>",
   "near_entrance": true | false,
   "near_exit": true | false,
@@ -34,12 +34,18 @@ Respond with a single JSON object matching this schema:
 Field definitions:
 - domain: "indoor" if you see walls, ceiling, floor, artificial lighting, furniture,
   corridors, rooms, or staircases. "outdoor" if you see sky, natural light, vegetation,
-  roads, sidewalks, open spaces, or building exteriors. "unknown" if ambiguous (e.g.
-  atrium, covered walkway, doorway threshold).
+  roads, sidewalks, open spaces, or building exteriors. "transition" if the agent is
+  at a doorway/threshold connecting indoor and outdoor areas. "semi_outdoor" if the
+  scene is covered but open to outside (arcade, covered walkway, atrium-like exterior).
+  Use "unknown" only when the image and metadata are both ambiguous.
+- building: use simulator metadata only as a hint. Return "source_building" or
+  "target_building" when metadata or visible signs strongly support it. Return
+  "other_building" for a clearly different building. Return "unknown" if unsure.
 - floor: infer from visual cues ONLY if explicit — look carefully for floor number
   markers on walls, doors, or elevator/stairwell signage (e.g. "2F", "1F", "B1",
   "Level 2"). These are often small text or stickers. If no explicit floor marker
-  is visible, always return "unknown". Do NOT guess from window views or decor.
+  is visible, use simulator metadata if present and plausible; otherwise return
+  "unknown". For outdoor scenes, return "outdoor".
 - near_exit: true ONLY when you see clear evidence of a building exit — an EXIT sign,
   daylight streaming through a doorway, a glass door revealing outdoor scenery, or an
   open door leading directly outside. A generic interior door or a door at the end of
@@ -47,6 +53,11 @@ Field definitions:
 - near_entrance: true ONLY when you are near a building entrance from the outside
   (street/plaza side), looking toward the building doorway. If you are already inside,
   near_entrance should typically be false.
+- Treat simulator metadata as a hint, not ground truth. If image evidence conflicts
+  with metadata, prefer the image and lower confidence.
+- Confidence should reflect actionable certainty for workflow switching. Use >=0.8
+  only for clear visual/metadata agreement; 0.4-0.7 for plausible but incomplete
+  evidence; <0.4 for weak or conflicting evidence.
 - If a field cannot be reliably determined, prefer "unknown" or false over guessing.
 
 Only output the JSON object."""
@@ -126,6 +137,7 @@ class LLMLocationStateEstimator(LocationStateEstimatorProtocol):
         lines = [
             "Estimate the agent location state.",
             f"Current workflow phase: {current_phase.value if current_phase else 'unknown'}",
+            "Return only valid JSON. Do not include markdown or explanatory text.",
         ]
         if self.send_metadata_region and region:
             lines.append(f"Simulator region metadata: {region}")
