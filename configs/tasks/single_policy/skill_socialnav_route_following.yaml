@@ -49,6 +49,7 @@ skill:
   step_scale: 1.0
   amap_route_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/trajectory/amap_route_001.json
   subgoal_reached_m: 3.0
+  final_goal_stop_distance_m: 5.0
 
 controller:
   dt: 0.1

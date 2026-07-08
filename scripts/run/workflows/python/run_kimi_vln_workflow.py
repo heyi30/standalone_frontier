@@ -661,6 +661,8 @@ class KimiVlnWorkflow:
             return False
         if any(str(action).lower().strip() == "stop" for action in response.action_commands):
             return False
+        if bool(response.metadata.get("final_goal_distance_stop", False)):
+            return False
         if skill_name == "omninav_slowfast" and self._omninav_slowfast_final_decision(response):
             return False
 

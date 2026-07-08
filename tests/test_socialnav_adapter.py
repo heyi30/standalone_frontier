@@ -79,6 +79,40 @@ def test_socialnav_adapter_arrive_stop(rgb):
     assert response.arrive_pred == pytest.approx(0.9)
 
 
+def test_socialnav_adapter_final_goal_distance_stop(rgb):
+    skill = SocialNavSkill(
+        {
+            "server_url": "http://localhost:8000",
+            "timeout_sec": 5.0,
+            "final_goal_stop_distance_m": 5.0,
+        }
+    )
+
+    fake_response = {
+        "history_size": 5,
+        "model_output": {
+            "waypoints_ego": [[0.0, 1.0]],
+            "arrive_pred": [0.1],
+        },
+    }
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = fake_response
+    mock_resp.raise_for_status.return_value = None
+
+    with patch("requests.post", return_value=mock_resp):
+        request = SkillRequest(
+            observation=Observation(rgb_front=rgb, pose=Pose(0.0, 0.0, 0.0), step=0),
+            target_xy=(3.0, 4.0),
+        )
+        response = skill.act(request)
+
+    assert response.stop is True
+    assert response.arrive_pred == pytest.approx(0.1)
+    assert response.metadata["final_goal_distance_m"] == pytest.approx(5.0)
+    assert response.metadata["final_goal_distance_stop"] is True
+
+
 def test_socialnav_adapter_missing_target(rgb):
     skill = SocialNavSkill({"server_url": "http://localhost:8000"})
     request = SkillRequest(observation=Observation(rgb_front=rgb, pose=Pose(0, 0, 0), step=0))

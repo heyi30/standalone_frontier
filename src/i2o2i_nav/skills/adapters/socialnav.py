@@ -96,6 +96,10 @@ class SocialNavSkill(BaseSkill):
         self.waypoint_scale = float(config.get("waypoint_scale", 1.0))
         self.max_waypoint_norm_m = config.get("max_waypoint_norm_m")
         self.stop_threshold = float(config.get("stop_threshold", 0.5))
+        raw_goal_stop_distance = config.get("final_goal_stop_distance_m", config.get("goal_stop_distance_m"))
+        self.final_goal_stop_distance_m = (
+            float(raw_goal_stop_distance) if raw_goal_stop_distance is not None else None
+        )
         self.subgoal_lookahead_m = float(config.get("subgoal_lookahead_m", 5.0))
         self.subgoal_reached_m = float(config.get("subgoal_reached_m", 2.0))
         self.logger = get_logger("skill.socialnav")
@@ -211,12 +215,22 @@ class SocialNavSkill(BaseSkill):
 
         waypoint_plan = [ego_left_forward_to_global(p, pose) for p in scaled]
         arrive_pred = _arrive_prob(model_output.get("arrive_pred"))
+        final_target_xy = tuple(request.target_xy)
+        final_goal_distance_m = math.dist((pose.x, pose.y), final_target_xy)
+        final_goal_distance_stop = (
+            self.final_goal_stop_distance_m is not None
+            and final_goal_distance_m <= self.final_goal_stop_distance_m
+        )
+        arrive_stop = arrive_pred > self.stop_threshold
 
         return SkillResponse(
             waypoint_plan=waypoint_plan,
-            stop=arrive_pred > self.stop_threshold,
+            stop=arrive_stop or final_goal_distance_stop,
             arrive_pred=arrive_pred,
-            reason=f"waypoints={len(waypoint_plan)}",
+            reason=(
+                f"waypoints={len(waypoint_plan)}, arrive_stop={arrive_stop}, "
+                f"final_goal_distance_stop={final_goal_distance_stop}"
+            ),
             latency_sec=latency,
             raw_output=data,
             metadata={
@@ -232,6 +246,9 @@ class SocialNavSkill(BaseSkill):
                 "waypoint_scale": self.waypoint_scale,
                 "max_waypoint_norm_m": self.max_waypoint_norm_m,
                 "stop_threshold": self.stop_threshold,
+                "final_goal_stop_distance_m": self.final_goal_stop_distance_m,
+                "final_goal_distance_m": final_goal_distance_m,
+                "final_goal_distance_stop": final_goal_distance_stop,
             },
         )
 
