@@ -1,9 +1,10 @@
 type: brain_agent
 provider: kimi
-model: ${KIMI_MODEL}
+model: kimi-k2.6
+api_key: ${KIMI_API_KEY}
 api_key_env: KIMI_API_KEY
-base_url: ${KIMI_BASE_URL}
-timeout_sec: 60.0
+base_url: https://api.kimi.com/coding/v1
+timeout: 90.0
 decision_every_n_steps: 1
 require_verifier_for_switch: true
 allowed_workflows:
@@ -12,5 +13,6 @@ allowed_workflows:
 allowed_skills:
   - uninavid
   - socialnav
-temperature: 0.3
+  - omninav_slowfast
+temperature: null
 max_retries: 2

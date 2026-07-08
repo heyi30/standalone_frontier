@@ -56,6 +56,10 @@ bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 # Brain agent with Kimi provider (requires API key)
 export KIMI_API_KEY=... KIMI_BASE_URL=... KIMI_MODEL=...
 bash scripts/run/workflows/run_exitnav_outdoorroute_kimi.sh
+
+# Kimi-controlled VLN workflow, where Kimi selects UniNaVid/SocialNav/OmniNav slow-fast
+export KIMI_API_KEY=...
+bash scripts/run/workflows/scripts/run_kimi_vln_workflow.sh
 ```
 
 ## Architecture: Brain-First Execution Loop
@@ -105,6 +109,10 @@ Mock mode (`--mock` flag) sets `sim.backend = "mock"` and uses `MockSkill` / `Mo
 
 `configs/sim/camera.yaml` stores UDP gamepad camera viewer collision settings. The viewer enables PhysX sphere sweep collision by default through `udp_gamepad_camera.collision`, currently using radius `0.025m` and skin `0.005m`.
 
+`scripts/run/workflows/python/run_kimi_vln_workflow.py` is a separate experimental Kimi-controlled VLN runner. It uses `configs/agent/kimi.yaml`, `configs/prompts/kimi_vln_workflow.yaml`, and `scripts/run/workflows/python/skill.md`; Kimi receives persistent memory, the first front image, the current front image, pose/distance metadata, and can choose `uninavid`, `socialnav`, or `omninav_slowfast`. Memory files are created through `src/i2o2i_nav/skills/memory_writer.py` under timestamped `out/memory/YYYY-MM-DD_HHMM/` directories. The runner executes one VLN request for about one second of simulator control (`round(1 / controller_dt)` simulator steps), calls Kimi when forced or after pose-distance thresholds, and uses a 3x larger Kimi distance threshold while SocialNav is active.
+
+The native IsaacSim ghost-camera rig binds the active viewport only to the front camera in multi-view mode. Ghost-camera collision resolves blocked diagonal moves by testing x/y components separately so the camera can slide along walls instead of stopping the whole diagonal motion.
+
 `configs/sim/lidar.yaml` stores the camera-bound raycast 2D LiDAR settings used by `src/i2o2i_nav/sim/isaac/lidar.py`: camera-frame mount height, valid range, accumulation, ray density, rotation frequency, and FOV. `IsaacSimConfig.enable_lidar` is the runtime master switch; when enabled, `IsaacSimEnv` binds the raycast LiDAR to the front camera pose and exposes `get_lidar_data()`, `enable_lidar()`, and `disable_lidar()`. The UDP gamepad camera viewer creates this LiDAR on startup for frontier mapping. The C++ frontier mapper internally buckets maps by odom `z`, using hardcoded `0.5m` layers with a `0.2m` deadzone and resetting when entering a new height layer.
 
 ## Key Data Contracts
@@ -132,7 +140,7 @@ Every run produces at minimum in `--out-dir`:
 
 - **UniNaVid server**: `/home/ps/workspace/lwy/two_vln/Uni-NaVid/server/server.py` (HTTP on port 8020)
 - **SocialNav server**: `/home/ps/workspace/lwy/two_vln/SocialNav/social_server.py` (HTTP on port 8000)
-- **OmniNav server**: refer to its official launch command (default `127.0.0.1:8010`)
+- **OmniNav server**: refer to its official launch command (Kimi VLN workflow uses OmniNav slow-fast on port 8021 by default)
 - **IsaacSim**: `/home/ps/sources/isaacsim_5.1.0/python.sh`
 - **USD scenes**: migrated to `assets/scenes/` in this repository
 

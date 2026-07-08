@@ -394,6 +394,7 @@ class IsaacSimEnv:
                 headless=self.config.headless,
                 prim_path=f"/World/D435i_Camera_{view_name}",
                 hfov_deg=rig.hfov_deg,
+                bind_viewport=(view_name == "front"),
             )
         self._camera = self._cameras["front"]
         self._pose_state = CameraPose(start_pos, start_rot_rpy)

@@ -128,7 +128,7 @@ def _camera_action_delta(yaw_deg: float, action: CameraAction) -> np.ndarray:
     )
 
 
-def _resolve_sphere_sweep_delta(origin: np.ndarray, delta: np.ndarray, radius: float, skin: float) -> np.ndarray:
+def _sweep_sphere_delta(origin: np.ndarray, delta: np.ndarray, radius: float, skin: float) -> np.ndarray:
     distance = float(np.linalg.norm(delta))
     if distance <= 1e-9:
         return delta
@@ -146,6 +146,34 @@ def _resolve_sphere_sweep_delta(origin: np.ndarray, delta: np.ndarray, radius: f
     if hit_info["hit"]:
         return direction * max(0.0, float(hit_info["distance"]) - float(skin))
     return delta
+
+
+def _resolve_sphere_sweep_delta(origin: np.ndarray, delta: np.ndarray, radius: float, skin: float) -> np.ndarray:
+    direct_delta = _sweep_sphere_delta(origin, delta, radius, skin)
+    if np.allclose(direct_delta, delta):
+        return direct_delta
+
+    horizontal_axes = [axis for axis in (0, 1) if abs(float(delta[axis])) > 1e-9]
+    if len(horizontal_axes) < 2:
+        return direct_delta
+
+    candidates = [direct_delta]
+    for axis_order in ((0, 1), (1, 0)):
+        candidate = np.zeros(3, dtype=np.float64)
+        current_origin = origin.copy()
+        for axis in axis_order:
+            axis_delta = np.zeros(3, dtype=np.float64)
+            axis_delta[axis] = delta[axis]
+            resolved_axis_delta = _sweep_sphere_delta(current_origin, axis_delta, radius, skin)
+            candidate += resolved_axis_delta
+            current_origin += resolved_axis_delta
+        if abs(float(delta[2])) > 1e-9:
+            z_delta = np.array([0.0, 0.0, delta[2]], dtype=np.float64)
+            resolved_z_delta = _sweep_sphere_delta(current_origin, z_delta, radius, skin)
+            candidate += resolved_z_delta
+        candidates.append(candidate)
+
+    return max(candidates, key=lambda candidate: float(np.dot(candidate, delta)))
 
 
 def apply_camera_action(pose: CameraPose, action: CameraAction) -> None:
@@ -174,6 +202,7 @@ def create_d435i_camera(
     headless: bool = False,
     prim_path: str = "/World/D435i_Camera",
     hfov_deg: float | None = None,
+    bind_viewport: bool = True,
 ):
     """Create a D435i-like RGB camera and optionally bind the viewport to it."""
 
@@ -201,7 +230,7 @@ def create_d435i_camera(
 
     camera.initialize()
 
-    if not headless:
+    if not headless and bind_viewport:
         try:
             from omni.kit.viewport.utility import get_active_viewport
 

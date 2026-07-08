@@ -193,7 +193,7 @@ I2O2I/
 | SkillRunner | `scripts/run/run_task.py` | 单个 VLN skill / policy smoke test | 不含 `workflows` 字段 |
 | I2O2IAgent | `scripts/run/run_task.py` | 完整 workflow / brain agent 长程任务 | 含 `workflows` 字段 |
 
-`scripts/run/run_task.py` 是唯一任务入口。建议优先通过 `scripts/run/single_policy/*.sh` 或 `scripts/run/workflows/*.sh` 调用，环境变量（`MAX_STEPS`、`ISAAC_GPU`、`OUT_DIR` 等）已经封装好。
+`scripts/run/run_task.py` 是标准任务入口。建议优先通过 `scripts/run/single_policy/*.sh` 或 `scripts/run/workflows/*.sh` 调用，环境变量（`MAX_STEPS`、`ISAAC_GPU`、`OUT_DIR` 等）已经封装好。实验性的 Kimi 直接调度 VLN runner 使用单独入口 `scripts/run/workflows/scripts/run_kimi_vln_workflow.sh`。
 
 ---
 
@@ -292,9 +292,28 @@ IsaacSim 的 `usd_path/headless/physics_dt/rendering_dt/gpu_id/warmup_steps` 以
 bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 ```
 
-默认启用半径 `0.025m` 的 PhysX sphere sweep，等价于直径 `0.05m` 的相机碰撞体，用于避免相机穿模。
+默认启用半径 `0.025m` 的 PhysX sphere sweep，等价于直径 `0.05m` 的相机碰撞体，用于避免相机穿模。native IsaacSim 多视角 ghost-camera rig 会把 active viewport 绑定到前相机；碰撞解析在斜向移动受阻时会分别测试 x/y 分量，使相机可以沿墙面滑动。
 
-### 8. IsaacSim raycast 2D LiDAR
+### 8. Kimi 直接调度 VLN workflow
+
+`scripts/run/workflows/scripts/run_kimi_vln_workflow.sh` 启动一个实验性 workflow：Kimi 根据系统提示词、持久 memory、第一帧前视图、当前前视图和 pose/distance metadata 决定调用 `uninavid`、`socialnav` 或 `omninav_slowfast`。
+
+```bash
+export KIMI_API_KEY=...
+bash scripts/run/workflows/scripts/run_kimi_vln_workflow.sh
+```
+
+相关文件：
+
+- `scripts/run/workflows/python/run_kimi_vln_workflow.py` —— 主 runner
+- `scripts/run/workflows/python/kimi_vln_client.py` —— Kimi prompt 构建与 HTTP 调用
+- `scripts/run/workflows/python/skill.md` —— 给 Kimi 的 VLN tool 调用文档
+- `configs/prompts/kimi_vln_workflow.yaml` —— 系统提示词
+- `configs/tasks/single_policy/skill_omninav_slowfast_indoor_exit.yaml` —— OmniNav slow-fast task/sim 配置
+
+该 runner 每次请求一个 VLN 后执行约 `1 / controller_dt` 个 simulator step；默认 `controller_dt=0.1s` 时等价于执行 10 步。SocialNav active 时，触发下一次 Kimi 决策的位移阈值是基础阈值的 3 倍。记忆文件由 `src/i2o2i_nav/skills/memory_writer.py` 写入 `out/memory/YYYY-MM-DD_HHMM/`。
+
+### 9. IsaacSim raycast 2D LiDAR
 
 `src/i2o2i_nav/sim/isaac/lidar.py` 提供 camera-bound raycast 2D LiDAR 封装。配置从 `configs/sim/lidar.yaml` 读取，支持设置相机下方挂载高度、最近/最远距离、是否累积点云、水平射线密度、旋转频率和 FOV。
 
@@ -302,7 +321,7 @@ bash scripts/tools/launch_isaac_udp_gamepad_camera.sh
 
 `scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 raycast 2D LiDAR，并把扫描结果送入 frontier mapper；`+x/front` 为前向，`+y/left` 为左向。C++ frontier mapper 会按传入 odom 的 `z` 自动分层建图，固定每 `0.5m` 一层、`0.2m` 死区，进入新高度层时自动 reset。
 
-### 9. 单元测试
+### 10. 单元测试
 
 ```bash
 python -m pytest -q

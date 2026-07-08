@@ -1,5 +1,5 @@
 episode_id: uninavid_exitnav_test
-instruction: "Find the openoutdoor exit and go outside."
+instruction: "Find the open outdoor exit and go outside."
 scene_id: test01
 sim:
   backend: isaac_sim
@@ -27,7 +27,7 @@ sim:
 # Indoor starting pose for UniNaVid indoor exit smoke test.
 start_pose:
   x: 10.0
-  y: 2.0
+  y: 4.0
   z: 0.6
   yaw: 0.0  # 135 degrees in radians
 
