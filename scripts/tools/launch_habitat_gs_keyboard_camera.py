@@ -3,11 +3,25 @@
 
 Run via scripts/tools/launch_habitat_gs_keyboard_camera.sh (needs szj_habitat_gs conda env).
 
+All public pose parameters and outputs use the I2O2I world convention
+(ROS / IsaacSim style):
+  x = front
+  y = left
+  z = up
+  yaw   = rotation around +z, 0 -> facing +x, positive -> turn left
+  pitch = rotation around +y, positive -> look up, negative -> look down
+  roll  = rotation around +x
+
+Internal camera control is performed in Habitat-Sim coordinates
+(x=right, y=up, z=back, front=-z) so that WASD and arrow keys map
+one-to-one with the renderer's native frame.
+
 Controls (focus the OpenCV window):
   W/S         move forward/backward
   A/D         strafe left/right
   Q/E         move up/down (camera height)
-  Left/Right  yaw left/right
+  Left/Right  yaw left/right (rotate around up axis)
+  Up/Down     pitch up/down (rotate around right axis)
   =/-         increase/decrease movement speed
   P           print current pose to console
   Y           save current pose to out/habitat_gs_camera_pose.yaml
@@ -27,6 +41,7 @@ from pathlib import Path
 from typing import Any, List, Tuple
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 import yaml
 
 # ── Qt / OpenCV setup (must happen before any OpenGL context) ──────────
@@ -37,8 +52,22 @@ import cv2  # noqa: E402
 # Defer habitat_sim import until after the cv2 window exists (see _build_sim).
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SCENE = REPO_ROOT / "assets" / "scenes" / "habitat_gs" / "scene56" / "scene56.gs.ply"
-DEFAULT_NAVMESH = REPO_ROOT / "assets" / "scenes" / "habitat_gs" / "scene56" / "scene56.navmesh"
+DEFAULT_SCENE = (
+    REPO_ROOT / "assets" / "scenes" / "habitat_gs" / "chagee" / "chagee_yup_fixed.gs.ply"
+)
+DEFAULT_NAVMESH = (
+    REPO_ROOT / "assets" / "scenes" / "habitat_gs" / "chagee" / "chagee_yup_fixed.navmesh"
+)
+
+# Coordinate basis: I2O2I (x=front, y=left, z=up) -> Habitat (x=right, y=up, z=back)
+_C_I2O2I_TO_HAB = np.array(
+    [
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [-1.0, 0.0, 0.0],
+    ],
+    dtype=np.float64,
+)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -52,16 +81,20 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--navmesh", type=str, default=str(DEFAULT_NAVMESH), help="Path to navmesh.")
     parser.add_argument("--no-navmesh", action="store_true", help="Do not load navmesh.")
-    parser.add_argument("--gpu", type=int, default=0, help="GPU index.")
+    parser.add_argument("--gpu", type=int, default=2, help="GPU index.")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--camera-pos",
         type=float,
         nargs=3,
-        default=[-4.6695, 3.8834, -0.9022],
-        help="Initial position [x, y, height_y]. y here is the z-coordinate in Habitat (forward axis).",
+        default=[0.0, 0.0, -1.0],
+        help="Initial I2O2I position [x_front, y_left, z_up].",
     )
-    parser.add_argument("--yaw-deg", type=float, default=87.12, help="Initial yaw in degrees.")
+    parser.add_argument("--yaw-deg", type=float, default=0.0, help="Initial I2O2I yaw in degrees (0=facing +x, positive=left).")
+    parser.add_argument(
+        "--pitch-deg", type=float, default=0.0, help="Initial I2O2I pitch in degrees (positive looks up, negative looks down)."
+    )
+    parser.add_argument("--roll-deg", type=float, default=0.0, help="Initial I2O2I roll in degrees.")
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--hfov", type=int, default=90)
@@ -72,53 +105,86 @@ def _parse_args() -> argparse.Namespace:
 
 @dataclass
 class Pose:
-    x: float
-    y: float  # this is Habitat z (forward)
-    height_y: float  # this is Habitat y (up)
-    yaw: float  # radians, front=-Z (Habitat z, mapped to pose.y)
+    """I2O2I world-frame pose used by the viewer public interface."""
+
+    x: float  # front, meters
+    y: float  # left, meters
+    z: float  # up, meters
+    yaw: float  # radians around +z, 0 -> facing +x
+    pitch: float = 0.0  # radians around +y, positive looks up
+    roll: float = 0.0  # radians around +x
 
 
-def _yaw_to_quat_wxyz(yaw: float) -> List[float]:
-    half = yaw / 2.0
-    return [math.cos(half), 0.0, math.sin(half), 0.0]
+def _i2o2i_rotation_matrix(yaw: float, pitch: float, roll: float) -> np.ndarray:
+    """Build I2O2I body rotation from Tait-Bryan roll-pitch-yaw angles.
+
+    Convention:
+      roll  around +x, positive = clockwise when looking along +x
+      pitch around +y, positive = look up (front +x tilts toward +z)
+      yaw   around +z, positive = turn left (front +x turns toward +y)
+
+    scipy's intrinsic 'xyz' uses the right-hand rule, so a positive pitch
+    around +y actually tilts front toward -z.  We therefore pass -pitch to
+    obtain the intuitive "positive pitch looks up" behavior.
+    """
+    return Rotation.from_euler("xyz", [roll, -pitch, yaw], degrees=False).as_matrix()
 
 
-def _quat_wxyz_to_yaw(q: List[float]) -> float:
-    w, x, y, z = q
-    siny = 2.0 * (w * y - z * x)
-    cosy = 1.0 - 2.0 * (y * y + z * z)
-    return math.atan2(siny, cosy)
+def _i2o2i_pose_to_habitat(pose: Pose) -> Tuple[np.ndarray, Rotation]:
+    """Convert public I2O2I pose to Habitat internal position and rotation."""
+    # Position: I2O2I (x=front, y=left, z=up) -> Habitat (x=right, y=up, z=back)
+    position = np.array([-pose.y, pose.z, -pose.x], dtype=np.float64)
+
+    # Rotation: build I2O2I rotation, then express the same physical rotation
+    # in Habitat coordinates.
+    r_i2 = _i2o2i_rotation_matrix(pose.yaw, pose.pitch, pose.roll)
+    r_hab_matrix = _C_I2O2I_TO_HAB @ r_i2 @ _C_I2O2I_TO_HAB.T
+    rotation = Rotation.from_matrix(r_hab_matrix)
+    return position, rotation
 
 
-def _set_agent_pose(sim: Any, pose: Pose, snap: bool = False) -> None:
+def _habitat_pose_to_i2o2i(position: np.ndarray, rotation: Rotation) -> Pose:
+    """Convert Habitat internal position/rotation back to public I2O2I pose."""
+    # Position: Habitat -> I2O2I
+    x_i2 = -float(position[2])
+    y_i2 = -float(position[0])
+    z_i2 = float(position[1])
+
+    # Rotation: Habitat -> I2O2I
+    r_hab_matrix = rotation.as_matrix()
+    r_i2_matrix = _C_I2O2I_TO_HAB.T @ r_hab_matrix @ _C_I2O2I_TO_HAB
+    roll, pitch_internal, yaw = Rotation.from_matrix(r_i2_matrix).as_euler("xyz", degrees=False)
+    pitch = -pitch_internal
+    return Pose(x=x_i2, y=y_i2, z=z_i2, yaw=yaw, pitch=pitch, roll=roll)
+
+
+def _set_agent_hab(sim: Any, position: np.ndarray, rotation: "Rotation", snap: bool = False) -> Tuple[np.ndarray, "Rotation"]:
+    """Set Habitat agent from internal Habitat position/rotation."""
     import habitat_sim
     import quaternion
 
-    position = [float(pose.x), float(pose.height_y), float(pose.y)]
-    rotation = _yaw_to_quat_wxyz(pose.yaw)
-
+    pos = position.copy()
     if snap and sim.pathfinder.is_loaded:
-        snapped = sim.pathfinder.snap_point(np.array(position, dtype=np.float32))
-        position = [float(snapped[0]), float(pose.height_y), float(snapped[2])]
+        snapped = sim.pathfinder.snap_point(np.array(pos, dtype=np.float32))
+        if np.isfinite(snapped).all():
+            pos = np.array(snapped, dtype=np.float64)
 
     agent = sim.get_agent(0)
     state = habitat_sim.AgentState()
-    state.position = np.array(position, dtype=np.float32)
-    state.rotation = quaternion.quaternion(rotation[0], rotation[1], rotation[2], rotation[3])
+    state.position = np.array(pos, dtype=np.float32)
+    q = rotation.as_quat()  # scipy returns [x, y, z, w]; Habitat expects [w, x, y, z]
+    state.rotation = quaternion.quaternion(q[3], q[0], q[1], q[2])
     agent.set_state(state)
+    return pos, rotation
 
 
-def _get_agent_pose(sim: Any) -> Pose:
-    agent = sim.get_agent(0)
-    state = agent.get_state()
-    position = state.position
-    rotation = state.rotation
-    return Pose(
-        x=float(position[0]),
-        y=float(position[2]),
-        height_y=float(position[1]),
-        yaw=_quat_wxyz_to_yaw([rotation.w, rotation.x, rotation.y, rotation.z]),
-    )
+def _get_agent_hab(sim: Any) -> Tuple[np.ndarray, Rotation]:
+    """Get Habitat agent internal position/rotation."""
+    state = sim.get_agent(0).get_state()
+    position = np.array(state.position, dtype=np.float64)
+    q = state.rotation
+    rotation = Rotation.from_quat([q.x, q.y, q.z, q.w])
+    return position, rotation
 
 
 def _get_rgb(sim: Any, width: int, height: int) -> np.ndarray:
@@ -136,16 +202,19 @@ def _get_rgb(sim: Any, width: int, height: int) -> np.ndarray:
 
 def _print_pose(pose: Pose) -> None:
     print(
-        f"[pose] x={pose.x:.4f}, y={pose.y:.4f}, height_y={pose.height_y:.4f}, "
-        f"yaw={math.degrees(pose.yaw):.2f} deg ({pose.yaw:.4f} rad)"
+        f"[pose] x={pose.x:.4f}, y={pose.y:.4f}, z={pose.z:.4f}, "
+        f"yaw={math.degrees(pose.yaw):.2f}, pitch={math.degrees(pose.pitch):.2f}, "
+        f"roll={math.degrees(pose.roll):.2f}"
     )
     print(
         "[start_pose yaml]\n"
         "start_pose:\n"
         f"  x: {pose.x:.4f}\n"
         f"  y: {pose.y:.4f}\n"
-        f"  z: {pose.height_y:.4f}\n"
-        f"  yaw: {pose.yaw:.4f}"
+        f"  z: {pose.z:.4f}\n"
+        f"  yaw: {pose.yaw:.4f}\n"
+        f"  pitch: {pose.pitch:.4f}\n"
+        f"  roll: {pose.roll:.4f}"
     )
 
 
@@ -157,8 +226,10 @@ def _save_pose(pose: Pose, out_path: Path) -> None:
                 "start_pose": {
                     "x": float(pose.x),
                     "y": float(pose.y),
-                    "z": float(pose.height_y),
+                    "z": float(pose.z),
                     "yaw": float(pose.yaw),
+                    "pitch": float(pose.pitch),
+                    "roll": float(pose.roll),
                 }
             },
             f,
@@ -212,8 +283,6 @@ def main() -> int:
         raise SystemExit(f"Scene file not found: {args.scene}")
 
     # ── Create the cv2 window BEFORE importing habitat_sim ──────────
-    # This ensures Qt's GLX context is established first; Magnum then uses
-    # EGL offscreen (MAGNUM_PLATFORM=EGL) and does not conflict.
     window_name = "Habitat-GS Keyboard Camera"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(window_name, args.width, args.height)
@@ -224,19 +293,29 @@ def main() -> int:
     initial_pose = Pose(
         x=args.camera_pos[0],
         y=args.camera_pos[1],
-        height_y=args.camera_pos[2],
+        z=args.camera_pos[2],
         yaw=math.radians(args.yaw_deg),
+        pitch=math.radians(args.pitch_deg),
+        roll=math.radians(args.roll_deg),
     )
-    pose = Pose(initial_pose.x, initial_pose.y, initial_pose.height_y, initial_pose.yaw)
+    pose = Pose(
+        initial_pose.x,
+        initial_pose.y,
+        initial_pose.z,
+        initial_pose.yaw,
+        initial_pose.pitch,
+        initial_pose.roll,
+    )
 
     sim = None
     try:
         sim = _build_sim(args)
-        _set_agent_pose(sim, pose, snap=args.snap_to_navmesh)
-        pose = _get_agent_pose(sim)
+        hab_position, hab_rotation = _i2o2i_pose_to_habitat(pose)
+        hab_position, _ = _set_agent_hab(sim, hab_position, hab_rotation, snap=args.snap_to_navmesh)
+        pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
 
         print(f"[viewer] Scene: {args.scene}")
-        print("[viewer] Controls: WASD move, QE up/down, arrows yaw, +/- speed")
+        print("[viewer] Controls: WASD move, QE up/down, arrows yaw/pitch, +/- speed")
         print("[viewer] P=print pose, Y=save pose, R=reset, ESC/0=quit")
 
         move_speed = 1.0
@@ -253,26 +332,30 @@ def main() -> int:
             cv2.imshow(window_name, rgb)
             key = cv2.waitKey(1) & 0xFF
 
-            dx, dy, dh, dyaw = 0.0, 0.0, 0.0, 0.0
+            dfwd, dright, dup, dyaw, dpitch = 0.0, 0.0, 0.0, 0.0, 0.0
 
             if key == 27 or key == ord("0"):
                 break
             elif key == ord("w"):
-                dx = move_speed * dt
+                dfwd = move_speed * dt
             elif key == ord("s"):
-                dx = -move_speed * dt
+                dfwd = -move_speed * dt
             elif key == ord("a"):
-                dy = -move_speed * dt
+                dright = -move_speed * dt  # negative right = left
             elif key == ord("d"):
-                dy = move_speed * dt
+                dright = move_speed * dt
             elif key == ord("q"):
-                dh = move_speed * dt
+                dup = move_speed * dt
             elif key == ord("e"):
-                dh = -move_speed * dt
+                dup = -move_speed * dt
             elif key == 81:  # left arrow
                 dyaw = rot_speed * dt
             elif key == 83:  # right arrow
                 dyaw = -rot_speed * dt
+            elif key == 82:  # up arrow
+                dpitch = rot_speed * dt
+            elif key == 84:  # down arrow
+                dpitch = -rot_speed * dt
             elif key == ord("=") or key == ord("+"):
                 move_speed = min(move_speed * 1.2, 10.0)
                 print(f"[viewer] move_speed={move_speed:.2f}")
@@ -280,24 +363,51 @@ def main() -> int:
                 move_speed = max(move_speed / 1.2, 0.05)
                 print(f"[viewer] move_speed={move_speed:.2f}")
             elif key == ord("p"):
+                # Refresh pose from agent before printing
+                hab_position, hab_rotation = _get_agent_hab(sim)
+                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
                 _print_pose(pose)
             elif key == ord("y"):
+                hab_position, hab_rotation = _get_agent_hab(sim)
+                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
                 _save_pose(pose, Path(args.out_pose))
             elif key == ord("r"):
-                pose = Pose(initial_pose.x, initial_pose.y, initial_pose.height_y, initial_pose.yaw)
-                _set_agent_pose(sim, pose, snap=args.snap_to_navmesh)
-                pose = _get_agent_pose(sim)
+                pose = Pose(
+                    initial_pose.x,
+                    initial_pose.y,
+                    initial_pose.z,
+                    initial_pose.yaw,
+                    initial_pose.pitch,
+                    initial_pose.roll,
+                )
+                hab_position, hab_rotation = _i2o2i_pose_to_habitat(pose)
+                hab_position, _ = _set_agent_hab(sim, hab_position, hab_rotation, snap=args.snap_to_navmesh)
+                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
                 print("[viewer] Reset to initial pose")
 
-            if any(abs(v) > 1e-9 for v in (dx, dy, dh, dyaw)):
-                yaw = pose.yaw
-                # yaw=0 faces -Z (pose.y).  Forward = (-sin(yaw), -cos(yaw)), Right = (cos(yaw), -sin(yaw))
-                pose.x += -math.sin(yaw) * dx + math.cos(yaw) * dy
-                pose.y += -math.cos(yaw) * dx - math.sin(yaw) * dy
-                pose.height_y += dh
-                pose.yaw += dyaw
-                _set_agent_pose(sim, pose, snap=args.snap_to_navmesh)
-                pose = _get_agent_pose(sim)
+            if any(abs(v) > 1e-9 for v in (dfwd, dright, dup, dyaw, dpitch)):
+                # ── Apply movement in Habitat camera frame ─────────────
+                # Habitat default camera frame: front = -z, right = +x, up = +y.
+                front = hab_rotation.apply(np.array([0.0, 0.0, -1.0]))
+                right = hab_rotation.apply(np.array([1.0, 0.0, 0.0]))
+                up = hab_rotation.apply(np.array([0.0, 1.0, 0.0]))
+
+                hab_position += front * dfwd + right * dright + up * dup
+
+                # ── Apply rotation in Habitat world frame ──────────────
+                # Standard FPS mapping:
+                #   left/right = yaw around world up (y)
+                #   up/down    = pitch around camera body right (x)
+                # Pitch uses hab_rotation * R_x so the rotation axis follows the
+                # camera after yaw; yaw uses R_y * hab_rotation so it stays
+                # aligned with world up regardless of pitch.
+                if abs(dyaw) > 1e-9:
+                    hab_rotation = Rotation.from_euler("y", dyaw, degrees=False) * hab_rotation
+                if abs(dpitch) > 1e-9:
+                    hab_rotation = hab_rotation * Rotation.from_euler("x", dpitch, degrees=False)
+
+                hab_position, _ = _set_agent_hab(sim, hab_position, hab_rotation, snap=args.snap_to_navmesh)
+                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
 
             sleep_s = target_dt - (time.monotonic() - loop_start)
             if sleep_s > 0.0:
