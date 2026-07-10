@@ -1,0 +1,48 @@
+backend: habitat_gs
+
+habitat_gs_root: /home/ps/workspace/szj/VLN/habitat-gs
+
+# Scene assets must be pre-processed to Habitat y-up convention.
+# All pose-related fields in this config (start_pose, goals, region overlays)
+# use the I2O2I world convention: x=front, y=left, z=up, yaw around +z.
+scene:
+  scene: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/habitat_gs/test001/test001_yup.gs.ply
+  scene_dataset_config_file: default
+  navmesh_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/habitat_gs/test001/test001_yup.navmesh
+  default_agent_navmesh: false
+  enable_physics: false
+  seed: 0
+
+sensor:
+  color_sensor: true
+  depth_sensor: true
+  semantic_sensor: false
+  width: 640
+  height: 480
+  hfov: 90
+
+agent:
+  agent_id: 0
+  # height_y is the agent/camera height in Habitat y-up units (= I2O2I z).
+  height_y: 0.2
+  snap_to_navmesh_on_reset: true
+
+control:
+  discrete: true
+  turn_threshold_radps: 0.1
+  forward_action: move_forward
+  turn_left_action: turn_left
+  turn_right_action: turn_right
+  velocity_step_count: 1
+  waypoint_max_steps: 8
+  waypoint_goal_radius: 0.25
+
+region_hints:
+  domain: unknown
+  building: unknown
+  floor: unknown
+  place: unknown
+
+# region_overlays should use polygon_xy in I2O2I coordinates (x=front, y=left).
+# The legacy polygon_xz field is still accepted but deprecated.
+region_overlays: []

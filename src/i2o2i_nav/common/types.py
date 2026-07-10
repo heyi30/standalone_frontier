@@ -60,9 +60,22 @@ class ControlMode(str, Enum):
 
 @dataclass(frozen=True)
 class Pose:
-    x: float = 0.0
-    y: float = 0.0
-    yaw: float = 0.0  # radians, front = +x
+    """2D navigation projection of the I2O2I world frame.
+
+    The full I2O2I world convention follows the ROS / IsaacSim style:
+      x = front, y = left, z = up
+      roll around +x, pitch around +y, yaw around +z
+      yaw = 0 -> facing +x, yaw = +pi/2 -> facing +y
+
+    This class only carries the planar (x, y, yaw) subset used by the
+    navigation policy and simulator API.  z / roll / pitch are passed
+    separately through task configs, Observation.metadata, or future
+    Pose6D types.
+    """
+
+    x: float = 0.0  # world forward coordinate, meters
+    y: float = 0.0  # world left coordinate, meters
+    yaw: float = 0.0  # radians, yaw around up; front = +x
 
     def distance_to(self, other: Pose | Tuple[float, float]) -> float:
         if isinstance(other, tuple):
