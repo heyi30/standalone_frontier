@@ -81,7 +81,7 @@ def _make_fake_habitat_sim_module():
             self._collided = action == "move_forward"
             return self.get_sensor_observations()
 
-        def make_greedy_follower(self, agent_id, goal_position):
+        def make_greedy_follower(self, agent_id, goal_radius=None):
             follower = MagicMock()
             follower.next_action_along = MagicMock(side_effect=["move_forward", None])
             return follower
@@ -111,7 +111,16 @@ def _make_fake_habitat_sim_module():
         "depth_sensor": False,
         "semantic_sensor": False,
     }
-    settings.make_cfg = MagicMock(side_effect=lambda s: {"settings": s})
+
+    def _make_cfg(s):
+        cfg = MagicMock()
+        agent = MagicMock()
+        agent.sensor_specifications = []
+        cfg.agents = [agent]
+        cfg.settings = s
+        return cfg
+
+    settings.make_cfg = MagicMock(side_effect=_make_cfg)
     mod.utils.settings = settings
 
     return mod
@@ -347,3 +356,28 @@ def test_yaw_quaternion_round_trip():
         q = _yaw_to_quat_wxyz(yaw)
         recovered = _quat_wxyz_to_yaw(q)
         assert pytest.approx(recovered, abs=1e-6) == yaw
+
+
+def test_multiview_observation_when_single_view_false(base_config, patch_habitat):
+    config = dict(base_config)
+    config["sensor"] = dict(config["sensor"])
+    config["sensor"]["single_view"] = False
+    sim = HabitatGSSimulator(config)
+    obs = sim.reset({"start_pose": {"x": 1.0, "y": 2.0, "z": 0.3, "yaw": 0.0}})
+    rgb_views = obs.metadata.get("rgb_views", {})
+    assert set(rgb_views.keys()) == {"front", "left", "right"}
+    for view in rgb_views.values():
+        assert view.shape == (480, 640, 3)
+    sim.close()
+
+
+def test_distance_to_goal_named_goal(base_config, patch_habitat):
+    config = dict(base_config)
+    config["scene"] = dict(config["scene"])
+    config["scene"]["goals"] = {"outdoor_exit": {"x": 5.0, "y": 5.0}}
+    sim = HabitatGSSimulator(config)
+    sim.reset({"start_pose": {"x": 1.0, "y": 2.0, "z": 0.3, "yaw": 0.0}})
+    dist = sim.distance_to_goal("outdoor_exit")
+    # Fake pathfinder always returns geodesic_distance=1.23
+    assert pytest.approx(dist) == 1.23
+    sim.close()

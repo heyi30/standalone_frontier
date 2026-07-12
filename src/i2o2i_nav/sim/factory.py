@@ -15,4 +15,7 @@ def create_simulator(config: Dict[str, Any]) -> BaseSimulator:
     if backend == "isaac_sim":
         from i2o2i_nav.sim.isaac_env import IsaacSimSimulator
         return IsaacSimSimulator(config)
+    if backend == "habitat_gs":
+        from i2o2i_nav.sim.habitat_gs_env import HabitatGSSimulator
+        return HabitatGSSimulator(config)
     raise ValueError(f"Unsupported simulator backend: {backend}")
