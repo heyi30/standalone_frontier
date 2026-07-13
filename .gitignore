@@ -4,3 +4,5 @@ assets/
 *.pyc
 __pycache__/
 tests/tools/**/result_*.json
+*.egg-info/
+src/*.egg-info/
