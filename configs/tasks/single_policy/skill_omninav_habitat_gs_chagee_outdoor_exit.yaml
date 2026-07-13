@@ -6,6 +6,9 @@ runner:
   # Only produce the video summary; do not save individual frame JPEGs.
   record_frame_images: false
   video_fps: 10.0
+  annotate_video: true
+  overlay_width: 360
+  completion_mode: model_stop
 
 # Default camera start point (snapped to the fixed navmesh).
 # I2O2I coordinates: x=front, y=left, z=up, yaw around +z (radians).
@@ -15,12 +18,8 @@ start_pose:
   z: 1.2
   yaw: 0.0
 
-# Goal placed in the connected outdoor/open area reachable from the start.
+# Goal completion is determined by OmniNav model's own stop signal (completion_mode: model_stop).
 goal_name: outdoor_exit
-goal_xyz: [-129.8009, -28.2590, -0.1898]
-success_distance_m: 2.5
-target_xy: [-129.8009, -28.2590]
-goal_threshold: 2.5
 
 sim:
   backend: habitat_gs

@@ -16,7 +16,7 @@ Internal camera control is performed in Habitat-Sim coordinates
 (x=right, y=up, z=back, front=-z) so that WASD and arrow keys map
 one-to-one with the renderer's native frame.
 
-Controls (focus the OpenCV window):
+Controls:
   W/S         move forward/backward
   A/D         strafe left/right
   Q/E         move up/down (camera height)
@@ -27,6 +27,10 @@ Controls (focus the OpenCV window):
   Y           save current pose to out/habitat_gs_camera_pose.yaml
   R           reset to initial pose
   ESC or 0    quit
+
+Multi-key input (e.g. holding D while turning with arrows) is supported when
+``pynput`` is installed.  If pynput is unavailable the viewer falls back to the
+single-key cv2.waitKey behaviour.
 """
 
 from __future__ import annotations
@@ -35,14 +39,26 @@ import argparse
 import math
 import os
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, List, Set, Tuple
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 import yaml
+
+try:
+    import pynput.keyboard as _pynput_keyboard
+    from pynput.keyboard import Key, Listener
+
+    _PYNPUT_AVAILABLE = True
+except Exception:  # pragma: no cover - pynput is optional
+    _PYNPUT_AVAILABLE = False
+    _pynput_keyboard = None  # type: ignore
+    Listener = None  # type: ignore
+    Key = None  # type: ignore
 
 # ── Qt / OpenCV setup (must happen before any OpenGL context) ──────────
 os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
@@ -70,6 +86,57 @@ _C_I2O2I_TO_HAB = np.array(
 )
 
 
+class _KeyState:
+    """Thread-safe keyboard state tracker backed by pynput.
+
+    Continuous actions (WASD, arrows, QE) read the currently pressed key set.
+    Discrete actions (+/- speed, P, Y, R, ESC, 0) trigger once per key press.
+    """
+
+    def __init__(self) -> None:
+        self._pressed: Set[str] = set()
+        self._events: List[str] = []
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _normalize(key: Any) -> str | None:
+        if key is None:
+            return None
+        if isinstance(key, _pynput_keyboard.KeyCode):
+            char = key.char
+            if char is not None:
+                return char.lower()
+        if hasattr(key, "name"):
+            return key.name
+        return None
+
+    def on_press(self, key: Any) -> None:
+        name = self._normalize(key)
+        if name is None:
+            return
+        with self._lock:
+            if name not in self._pressed:
+                self._events.append(name)
+            self._pressed.add(name)
+
+    def on_release(self, key: Any) -> None:
+        name = self._normalize(key)
+        if name is None:
+            return
+        with self._lock:
+            self._pressed.discard(name)
+
+    def pressed(self) -> Set[str]:
+        with self._lock:
+            return set(self._pressed)
+
+    def events(self) -> List[str]:
+        with self._lock:
+            ev = list(self._events)
+            self._events.clear()
+            return ev
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Keyboard-control a camera in Habitat-GS.")
     parser.add_argument("--scene", type=str, default=str(DEFAULT_SCENE), help="Path to .gs.ply scene.")
@@ -87,10 +154,10 @@ def _parse_args() -> argparse.Namespace:
         "--camera-pos",
         type=float,
         nargs=3,
-        default=[0.0, 0.0, -1.0],
+        default=[4.0, 4.0, -0.7],
         help="Initial I2O2I position [x_front, y_left, z_up].",
     )
-    parser.add_argument("--yaw-deg", type=float, default=0.0, help="Initial I2O2I yaw in degrees (0=facing +x, positive=left).")
+    parser.add_argument("--yaw-deg", type=float, default=-90.0, help="Initial I2O2I yaw in degrees (0=facing +x, positive=left).")
     parser.add_argument(
         "--pitch-deg", type=float, default=0.0, help="Initial I2O2I pitch in degrees (positive looks up, negative looks down)."
     )
@@ -318,7 +385,19 @@ def main() -> int:
         print("[viewer] Controls: WASD move, QE up/down, arrows yaw/pitch, +/- speed")
         print("[viewer] P=print pose, Y=save pose, R=reset, ESC/0=quit")
 
-        move_speed = 1.0
+        key_state = _KeyState()
+        listener = None
+        if _PYNPUT_AVAILABLE:
+            try:
+                listener = Listener(on_press=key_state.on_press, on_release=key_state.on_release)
+                listener.start()
+                print("[viewer] pynput keyboard listener started (multi-key supported)")
+            except Exception as exc:
+                print(f"[viewer] Warning: pynput listener failed ({exc}); falling back to single-key input")
+        else:
+            print("[viewer] Warning: pynput not available; multi-key input disabled")
+
+        move_speed = 3.0
         rot_speed = 3.0
         target_dt = 1.0 / 30.0
         last_time = time.monotonic()
@@ -330,60 +409,116 @@ def main() -> int:
 
             rgb = _get_rgb(sim, args.width, args.height)
             cv2.imshow(window_name, rgb)
-            key = cv2.waitKey(1) & 0xFF
+            cv2_key = cv2.waitKey(1) & 0xFF  # keeps cv2 window responsive; also used as fallback input
 
             dfwd, dright, dup, dyaw, dpitch = 0.0, 0.0, 0.0, 0.0, 0.0
 
-            if key == 27 or key == ord("0"):
-                break
-            elif key == ord("w"):
-                dfwd = move_speed * dt
-            elif key == ord("s"):
-                dfwd = -move_speed * dt
-            elif key == ord("a"):
-                dright = -move_speed * dt  # negative right = left
-            elif key == ord("d"):
-                dright = move_speed * dt
-            elif key == ord("q"):
-                dup = move_speed * dt
-            elif key == ord("e"):
-                dup = -move_speed * dt
-            elif key == 81:  # left arrow
-                dyaw = rot_speed * dt
-            elif key == 83:  # right arrow
-                dyaw = -rot_speed * dt
-            elif key == 82:  # up arrow
-                dpitch = rot_speed * dt
-            elif key == 84:  # down arrow
-                dpitch = -rot_speed * dt
-            elif key == ord("=") or key == ord("+"):
-                move_speed = min(move_speed * 1.2, 10.0)
-                print(f"[viewer] move_speed={move_speed:.2f}")
-            elif key == ord("-"):
-                move_speed = max(move_speed / 1.2, 0.05)
-                print(f"[viewer] move_speed={move_speed:.2f}")
-            elif key == ord("p"):
-                # Refresh pose from agent before printing
-                hab_position, hab_rotation = _get_agent_hab(sim)
-                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
-                _print_pose(pose)
-            elif key == ord("y"):
-                hab_position, hab_rotation = _get_agent_hab(sim)
-                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
-                _save_pose(pose, Path(args.out_pose))
-            elif key == ord("r"):
-                pose = Pose(
-                    initial_pose.x,
-                    initial_pose.y,
-                    initial_pose.z,
-                    initial_pose.yaw,
-                    initial_pose.pitch,
-                    initial_pose.roll,
-                )
-                hab_position, hab_rotation = _i2o2i_pose_to_habitat(pose)
-                hab_position, _ = _set_agent_hab(sim, hab_position, hab_rotation, snap=args.snap_to_navmesh)
-                pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
-                print("[viewer] Reset to initial pose")
+            if listener is not None:
+                # Multi-key input via pynput: movement can combine WASD + arrows + QE.
+                pressed = key_state.pressed()
+                if "w" in pressed:
+                    dfwd += move_speed * dt
+                if "s" in pressed:
+                    dfwd -= move_speed * dt
+                if "a" in pressed:
+                    dright -= move_speed * dt  # negative right = left
+                if "d" in pressed:
+                    dright += move_speed * dt
+                if "q" in pressed:
+                    dup += move_speed * dt
+                if "e" in pressed:
+                    dup -= move_speed * dt
+                if "left" in pressed:
+                    dyaw += rot_speed * dt
+                if "right" in pressed:
+                    dyaw -= rot_speed * dt
+                if "up" in pressed:
+                    dpitch += rot_speed * dt
+                if "down" in pressed:
+                    dpitch -= rot_speed * dt
+
+                # Discrete actions trigger once per key press.
+                for event in key_state.events():
+                    if event in {"esc", "0"}:
+                        raise SystemExit
+                    elif event in {"=", "+", "plus"}:
+                        move_speed = min(move_speed * 1.2, 10.0)
+                        print(f"[viewer] move_speed={move_speed:.2f}")
+                    elif event == "-":
+                        move_speed = max(move_speed / 1.2, 0.05)
+                        print(f"[viewer] move_speed={move_speed:.2f}")
+                    elif event == "p":
+                        hab_position, hab_rotation = _get_agent_hab(sim)
+                        pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
+                        _print_pose(pose)
+                    elif event == "y":
+                        hab_position, hab_rotation = _get_agent_hab(sim)
+                        pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
+                        _save_pose(pose, Path(args.out_pose))
+                    elif event == "r":
+                        pose = Pose(
+                            initial_pose.x,
+                            initial_pose.y,
+                            initial_pose.z,
+                            initial_pose.yaw,
+                            initial_pose.pitch,
+                            initial_pose.roll,
+                        )
+                        hab_position, hab_rotation = _i2o2i_pose_to_habitat(pose)
+                        hab_position, _ = _set_agent_hab(sim, hab_position, hab_rotation, snap=args.snap_to_navmesh)
+                        pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
+                        print("[viewer] Reset to initial pose")
+            else:
+                # Fallback single-key input via cv2.waitKey (original behaviour).
+                if cv2_key == 27 or cv2_key == ord("0"):
+                    break
+                elif cv2_key == ord("w"):
+                    dfwd = move_speed * dt
+                elif cv2_key == ord("s"):
+                    dfwd = -move_speed * dt
+                elif cv2_key == ord("a"):
+                    dright = -move_speed * dt
+                elif cv2_key == ord("d"):
+                    dright = move_speed * dt
+                elif cv2_key == ord("q"):
+                    dup = move_speed * dt
+                elif cv2_key == ord("e"):
+                    dup = -move_speed * dt
+                elif cv2_key == 81:  # left arrow
+                    dyaw = rot_speed * dt
+                elif cv2_key == 83:  # right arrow
+                    dyaw = -rot_speed * dt
+                elif cv2_key == 82:  # up arrow
+                    dpitch = rot_speed * dt
+                elif cv2_key == 84:  # down arrow
+                    dpitch = -rot_speed * dt
+                elif cv2_key == ord("=") or cv2_key == ord("+"):
+                    move_speed = min(move_speed * 1.2, 10.0)
+                    print(f"[viewer] move_speed={move_speed:.2f}")
+                elif cv2_key == ord("-"):
+                    move_speed = max(move_speed / 1.2, 0.05)
+                    print(f"[viewer] move_speed={move_speed:.2f}")
+                elif cv2_key == ord("p"):
+                    hab_position, hab_rotation = _get_agent_hab(sim)
+                    pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
+                    _print_pose(pose)
+                elif cv2_key == ord("y"):
+                    hab_position, hab_rotation = _get_agent_hab(sim)
+                    pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
+                    _save_pose(pose, Path(args.out_pose))
+                elif cv2_key == ord("r"):
+                    pose = Pose(
+                        initial_pose.x,
+                        initial_pose.y,
+                        initial_pose.z,
+                        initial_pose.yaw,
+                        initial_pose.pitch,
+                        initial_pose.roll,
+                    )
+                    hab_position, hab_rotation = _i2o2i_pose_to_habitat(pose)
+                    hab_position, _ = _set_agent_hab(sim, hab_position, hab_rotation, snap=args.snap_to_navmesh)
+                    pose = _habitat_pose_to_i2o2i(hab_position, hab_rotation)
+                    print("[viewer] Reset to initial pose")
 
             if any(abs(v) > 1e-9 for v in (dfwd, dright, dup, dyaw, dpitch)):
                 # ── Apply movement in Habitat camera frame ─────────────
@@ -414,6 +549,8 @@ def main() -> int:
                 time.sleep(sleep_s)
 
     finally:
+        if listener is not None:
+            listener.stop()
         cv2.destroyAllWindows()
         if sim is not None:
             sim.close()

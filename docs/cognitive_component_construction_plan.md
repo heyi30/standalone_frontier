@@ -582,7 +582,258 @@ LLM / hybrid 测试要求：
 - 不依赖 API key、网络、GPU。
 - mock response 必须与当前实现 schema 对齐。例如当前 `LLMTaskDecomposer` 使用 combined call，测试 JSON 应包含顶层 `goal` 与 `subtasks`，而不是旧的 goal-only 或 plan-only response。
 
-### 8.3 推荐验证命令
+### 8.3 具体 case 设计
+
+以下 case 按当前代码实现设计，可直接作为 `pytest` 函数拆分。命名只作建议，重点是输入设置和断言。
+
+#### 8.3.1 SpatialMemory
+
+目标文件：`tests/tools/spatial_memory/test_spatial_memory.py`
+
+已有基础 case：
+
+- `test_factory_default_backend_is_rule`
+- `test_factory_invalid_backend_raises`
+- `test_update_adds_entities`
+- `test_query_filters_by_building_and_floor`
+- `test_mark_invalid_excludes_from_query`
+- `test_reset_episode_clears_entries`
+- `test_persist_prevents_reset`
+
+建议补充 case：
+
+- `test_update_existing_entity_increments_visit_and_keeps_max_confidence`
+  - 输入：同一个 `entity_id="entrance_1"` 连续 update 两次，第一次 confidence=0.6，第二次 confidence=0.9。
+  - 断言：`visited_count == 2`，`confidence == 0.9`，entry 数量仍为 1。
+
+- `test_update_existing_entity_does_not_lower_confidence`
+  - 输入：同一个 entity 先 confidence=0.9，再 confidence=0.4。
+  - 断言：最终 `confidence == 0.9`，避免低置信观测覆盖高置信记忆。
+
+- `test_update_existing_entity_refreshes_pose_when_present`
+  - 输入：第一次 candidate 无 pose 或旧 pose，第二次 candidate 带 `Pose(3, 4, 0.5)`。
+  - 断言：entry.pose 更新为新 pose。
+
+- `test_query_sorts_by_confidence_desc`
+  - 输入：三个 `entity_type="entrance"`，confidence 分别为 0.3、0.9、0.6。
+  - 断言：`query("entrance")` 返回顺序为 0.9、0.6、0.3。
+
+- `test_query_excludes_other_entity_types`
+  - 输入：同时写入 `entrance`、`stair`、`poi`。
+  - 断言：`query("entrance")` 只返回 entrance。
+
+- `test_mark_invalid_preserves_reason`
+  - 输入：`mark_invalid("entrance_1", "wrong entrance")`。
+  - 断言：`include_invalid=True` 查询到 entry，且 `invalid is True`、`invalid_reason == "wrong entrance"`。
+
+- `test_mark_invalid_unknown_entity_is_noop`
+  - 输入：空 memory 上调用 `mark_invalid("missing", "not found")`。
+  - 断言：不抛异常，`entries` 仍为空。
+
+- `test_to_dict_serializes_entries`
+  - 输入：写入一个带 name、region、confidence 的 candidate。
+  - 断言：`to_dict()["entries"]["..."]` 包含 `entity_id`、`entity_type`、`visited_count`、`confidence`、`persist`。
+
+- `test_update_without_entities_is_noop`
+  - 输入：`entities=None`，observation 为普通 `rgb_front`。
+  - 断言：当前实现不从图像派生实体，`entries` 仍为空。
+
+#### 8.3.2 SpatialGrounding
+
+目标文件：`tests/tools/spatial_grounding/test_spatial_grounding.py`
+
+已有基础 case：
+
+- `test_factory_default_backend_is_rule`
+- `test_factory_llm_backend`
+- `test_factory_hybrid_backend`
+- `test_factory_invalid_backend_raises`
+- `test_ground_targets_from_map_context`
+- `test_ground_targets_empty_map_context`
+- `test_match_entity_selects_best_candidate`
+- `test_match_entity_no_candidates_returns_empty`
+
+建议补充 case：
+
+- `test_ground_targets_respects_top_k_before_selection`
+  - 输入：`top_k=2`，`entities` 第 3 个 confidence 最高。
+  - 断言：只保留前两个候选，`selected_entity_id` 不能选第 3 个；明确当前实现是输入顺序 top-k，不是全局排序 top-k。
+
+- `test_ground_targets_zero_confidence_has_no_selected_entity`
+  - 输入：多个候选 confidence 都为 0.0。
+  - 断言：`selected_entity_id is None`，`confidence == 0.0`。
+
+- `test_ground_targets_candidate_fields_are_preserved_in_evidence`
+  - 输入：candidate dict 包含 `entity_id`、`entity_type`、`name`、`confidence`、`building`、`floor`。
+  - 断言：输出 `SpatialEntityCandidate.evidence` 保留原始 dict，`source == "map_context"`。
+
+- `test_ground_targets_ignores_pois_until_supported`
+  - 输入：`map_context={"pois": [...]}` 但没有 `entities`。
+  - 断言：当前实现返回空 candidates。这个 case 用于锁定现状；如果后续支持 `pois`，同步修改测试和 plan。
+
+- `test_match_entity_ignores_non_matching_type`
+  - 输入：候选中 confidence 最高的是 `stair`，另一个较低的是 `entrance`。
+  - 断言：`match_entity("entrance", ...)` 选择 entrance，不被 stair 干扰。
+
+- `test_match_entity_missing_confidence_defaults_to_zero`
+  - 输入：候选缺少 `confidence` 字段。
+  - 断言：不抛异常，返回 confidence 0.0。
+
+- `test_llm_backend_delegates_to_rule_skeleton`
+  - 输入：`LLMSpatialGrounding({"top_k": 1})`，带两个 entities。
+  - 断言：结果与 `RuleSpatialGrounding({"top_k": 1})` 行为一致；当前 LLM skeleton 不访问外部服务。
+
+- `test_hybrid_returns_rule_result_when_confident`
+  - 输入：最高 confidence=0.9。
+  - 断言：`HybridSpatialGrounding.ground_targets` 返回 rule 结果，`evidence["source"] == "rule"`。
+
+- `test_hybrid_falls_back_to_llm_skeleton_when_low_confidence`
+  - 输入：最高 confidence=0.4。
+  - 断言：当前 LLM skeleton 仍返回 rule 等价结果；后续接入真实 LLM 后改为 mock client 验证 fallback 调用。
+
+#### 8.3.3 LongHorizonMemory
+
+目标文件：`tests/tools/long_horizon_memory/test_long_horizon_memory.py`
+
+已有基础 case：
+
+- `test_memory_rejects_failed_portal`
+- `test_memory_verified_portal_excludes_rejected`
+- `test_memory_route_progress`
+- `test_memory_recovery_anchor`
+- `test_factory_default_backend_is_rule`
+- `test_factory_invalid_backend_raises`
+- `test_new_import_path`
+
+建议补充 case：
+
+- `test_mark_verified_deduplicates_portals_and_entrances`
+  - 输入：重复调用 `mark_verified(portal="p1", entrance="e1")`。
+  - 断言：`verified_portals == ["p1"]`，`visited_entrances == ["e1"]`。
+
+- `test_wrong_entrance_failure_rejects_entrance`
+  - 输入：先 `mark_verified(entrance="main")`，再 `mark_failure(FailureType.WRONG_ENTRANCE, {"entrance": "main"})`。
+  - 断言：`"main" in rejected_entrances`，`query_candidates("entrance") == []`。
+
+- `test_mark_failure_records_location_state`
+  - 输入：`mark_failure(..., location_state=LocationState(...))`。
+  - 断言：最后一个 `failure_events` 包含 `location_state` dict。
+
+- `test_mark_workflow_completed_deduplicates`
+  - 输入：重复完成同一 workflow。
+  - 断言：`completed_workflows` 不重复。
+
+- `test_write_event_appends_timestamped_values`
+  - 输入：连续 `write_event("note", {"a": 1})`、`write_event("note", {"b": 2})`。
+  - 断言：`extra["note"]` 长度为 2，元素包含 `timestamp` 和 `value`。
+
+- `test_reset_clears_all_episode_state`
+  - 输入：填充 verified/rejected/progress/failures/pose/extra 后 reset。
+  - 断言：列表为空、`route_progress == 0.0`、`last_reliable_pose is None`、`extra == {}`。
+
+- `test_to_dict_contains_recovery_pose_and_extra`
+  - 输入：设置 pose 和 extra。
+  - 断言：`to_dict()["last_reliable_pose"]` 是 dict，`extra` 被保留。
+
+- `test_legacy_memory_import_is_rule_alias`
+  - 输入：`from i2o2i_nav.tools.memory import LongHorizonMemory`。
+  - 断言：实例是 `RuleLongHorizonMemory` / `LongHorizonMemoryProtocol`，保证 shim 未破坏。
+
+#### 8.3.4 TransitionVerifier
+
+目标文件：`tests/tools/transition_verifier/test_transition_verifier.py`
+
+已有基础 case：
+
+- `test_can_switch_to_outdoor_requires_outdoor_domain`
+- `test_exit_not_completed_in_transition_zone`
+- `test_exit_completed_in_outdoor`
+- `test_belief_consistency_detects_conflict`
+- `test_factory_default_backend_is_rule`
+- `test_factory_llm_backend`
+- `test_factory_hybrid_backend`
+- `test_factory_invalid_backend_raises`
+- `test_new_import_path`
+
+建议补充 case：
+
+- `test_can_switch_to_floor_transition_requires_indoor_and_floor_mismatch`
+  - 输入 A：indoor 2F，context `target_floor="1F"`。
+  - 断言 A：can_switch True。
+  - 输入 B：indoor 1F，context `target_floor="1F"`。
+  - 断言 B：can_switch False，missing evidence 包含 `floor_mismatch_and_indoor_domain`。
+
+- `test_can_switch_to_exit_nav_requires_exit_floor_when_context_given`
+  - 输入：indoor 2F，context `target_floor="1F"`。
+  - 断言：can_switch False，reason 包含 `exit floor 1F not reached`。
+
+- `test_can_switch_to_outdoor_rejects_low_confidence_outdoor`
+  - 输入：domain OUTDOOR，confidence 0.3，默认 `outdoor_min_confidence=0.5`。
+  - 断言：can_switch False。
+
+- `test_can_switch_to_post_entry_requires_target_building`
+  - 输入 A：`building_state=TARGET_BUILDING`。
+  - 断言 A：can_switch True。
+  - 输入 B：`building_state=SOURCE_BUILDING`。
+  - 断言 B：can_switch False。
+
+- `test_floor_transition_completed_requires_target_floor_and_confidence`
+  - 输入 A：indoor 1F，confidence 0.8，context `target_floor="1F"`。
+  - 断言 A：current_completed True。
+  - 输入 B：indoor 2F 或 confidence 0.2。
+  - 断言 B：current_completed False。
+
+- `test_outdoor_route_completed_requires_transition_at_target_building`
+  - 输入：`domain_state=TRANSITION` 且 `building_state=TARGET_BUILDING`。
+  - 断言：current_completed True。
+  - 反例：OUTDOOR/UNKNOWN building 不应完成。
+
+- `test_entrance_grounding_completed_requires_target_building`
+  - 输入：target building vs source building。
+  - 断言：只有 target building 完成。
+
+- `test_post_entry_completed_by_stop_or_arrive_pred`
+  - 输入 A：`PolicyResponse(stop=True)`。
+  - 输入 B：`PolicyResponse(arrive_pred=0.6)`。
+  - 断言：两者均 current_completed True；`arrive_pred=0.4` 且 stop False 为 False。
+
+- `test_belief_consistency_with_missing_evidence_is_consistent`
+  - 输入：`map_evidence=None` 或 `visual_evidence=None`。
+  - 断言：can_switch True，failure_type 为 `FailureType.NONE`。
+
+- `test_llm_backend_delegates_to_rule_skeleton`
+  - 输入：`create_transition_verifier({"backend": "llm"})`，调用 `can_switch`。
+  - 断言：与 `RuleTransitionVerifier` 同输入结果一致；当前 LLM skeleton 不访问外部服务。
+
+- `test_hybrid_preserves_rule_hard_reject`
+  - 输入：indoor 状态切 outdoor_route，confidence 0.9。
+  - 断言：仍然 can_switch False，避免 hybrid 因高 confidence 绕过 hard constraint。
+
+#### 8.3.5 CognitiveToolRegistry 集成
+
+目标文件：`tests/tools/test_cognitive_tool_registry.py`
+
+建议补充 case：
+
+- `test_registry_accepts_new_memory_and_verifier_protocol_instances`
+  - 输入：`create_long_horizon_memory({})`、`create_transition_verifier({})` 传入 registry。
+  - 断言：已有 `estimate_location` / `ground_goal` / `verify_transition` 仍可调用。
+
+- `test_registry_update_memory_uses_long_horizon_protocol`
+  - 输入：调用 `update_memory`，event 为 `mark_verified` / `mark_failure` / `update_route_progress`。
+  - 断言：返回 `memory_summary` 且底层 memory 状态变化符合预期。
+
+- `test_registry_verify_transition_uses_factory_verifier`
+  - 输入：factory 创建的 `RuleTransitionVerifier`，构造 current_subtask/next_subtask/location_state。
+  - 断言：输出包含 `completion_verdict` 和 `switch_verdict`，且二者可序列化。
+
+如果后续 registry 接入 `spatial_grounding` / `spatial_memory` tool，再新增：
+
+- `test_registry_ground_spatial_entities_returns_serializable_candidates`
+- `test_registry_query_spatial_memory_filters_invalid_entries`
+- `test_registry_update_spatial_memory_does_not_mutate_via_llm_directly`
+
+### 8.4 推荐验证命令
 
 最小验证：
 

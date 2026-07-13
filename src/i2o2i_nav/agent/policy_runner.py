@@ -29,6 +29,7 @@ from i2o2i_nav.control.local_controller import LocalController
 from i2o2i_nav.recording.event_recorder import EventRecorder
 import numpy as np
 
+from i2o2i_nav.recording.frame_annotator import annotate_frame, FrameAnnotationContext
 from i2o2i_nav.recording.frame_recorder import FrameRecorder
 from i2o2i_nav.recording.video_recorder import VideoRecorder
 from i2o2i_nav.sim.base import BaseSimulator
@@ -59,6 +60,14 @@ class PolicyRunner:
         self.summary = EpisodeSummary(episode_id=self.episode_id)
         self.frame_paths: list[Path] = []
         self.frame_arrays: list[np.ndarray] = []
+        self.annotate_video = bool(runner_cfg.get("annotate_video", False))
+        self.overlay_width = int(runner_cfg.get("overlay_width", 360))
+        self._completion_mode = str(runner_cfg.get("completion_mode", "goal_distance"))
+        self._max_steps = 100
+        self._last_command: Optional[ControlCommand] = None
+        self._last_response: Optional[PolicyResponse] = None
+        self._goal_name = ""
+        self._goal_threshold = 0.5
 
     def setup(self) -> None:
         sim_config = self.task_config.get("sim", {"backend": "mock"})
@@ -81,8 +90,11 @@ class PolicyRunner:
         self.recorder.log_event("episode_start", {"task_config": self._safe_task_config()})
         self._record_frame(obs)
 
-        goal_name = self.task_config.get("goal_name", "target")
-        goal_threshold = float(self.task_config.get("goal_threshold", 0.5))
+        self._max_steps = max_steps
+        self._goal_name = self.task_config.get("goal_name", "target")
+        self._goal_threshold = float(self.task_config.get("goal_threshold", 0.5))
+        goal_name = self._goal_name
+        goal_threshold = self._goal_threshold
         instruction = self.task_config.get("instruction", "")
 
         target_xy = self._resolve_target_xy()
@@ -113,6 +125,7 @@ class PolicyRunner:
             response = self.skill.act(request)
             latency = time.time() - t0
             response.latency_sec = latency
+            self._last_response = response
             self.summary.num_skill_calls += 1
             self.summary.total_skill_latency_sec += latency
             self.recorder.log_skill_response(response)
@@ -131,21 +144,31 @@ class PolicyRunner:
                 break
 
             command = self.controller.update(response)
+            self._last_command = command
             self.recorder.log_controller_action(command)
 
             obs = self.sim.step(command)
             self._record_frame(obs)
 
-            dist = self.sim.distance_to_goal(goal_name)
-            if dist <= goal_threshold:
-                self.summary.success = True
-                self.recorder.log_workflow_event("single_skill", "completed", {"distance": dist})
-                break
-            if response.stop:
-                self.recorder.log_progress_warning(
-                    "skill_stop",
-                    f"Skill requested stop at distance={dist:.2f}m but goal not reached; continuing",
-                )
+            if self._completion_mode == "model_stop":
+                if response.stop:
+                    self.summary.success = True
+                    self.recorder.log_workflow_event(
+                        "single_skill", "completed",
+                        {"reason": response.reason, "arrive_pred": response.arrive_pred},
+                    )
+                    break
+            else:
+                dist = self.sim.distance_to_goal(goal_name)
+                if dist <= goal_threshold:
+                    self.summary.success = True
+                    self.recorder.log_workflow_event("single_skill", "completed", {"distance": dist})
+                    break
+                if response.stop:
+                    self.recorder.log_progress_warning(
+                        "skill_stop",
+                        f"Skill requested stop at distance={dist:.2f}m but goal not reached; continuing",
+                    )
 
         else:
             self.recorder.log_progress_warning("max_steps", f"Reached max_steps={max_steps}")
@@ -173,9 +196,55 @@ class PolicyRunner:
         self.recorder.close()
 
     def _record_frame(self, obs) -> None:
-        path = self.frame_recorder.record(obs.rgb_front, obs.step)
+        rgb = obs.rgb_front
+        if self.annotate_video:
+            rgb = self._annotate_frame(rgb, obs)
+        path = self.frame_recorder.record(rgb, obs.step)
         self.frame_paths.append(path)
-        self.frame_arrays.append(obs.rgb_front)
+        self.frame_arrays.append(rgb)
+
+    def _annotate_frame(self, rgb: np.ndarray, obs) -> np.ndarray:
+        metadata = dict(obs.metadata or {})
+        command = self._last_command
+        response = self._last_response
+        dist: Optional[float] = None
+        if self.sim is not None:
+            try:
+                dist = self.sim.distance_to_goal(self._goal_name)
+            except Exception:
+                dist = None
+
+        response_metadata: Dict[str, Any] = {}
+        if response is not None and response.metadata:
+            response_metadata = dict(response.metadata)
+
+        ctx = FrameAnnotationContext(
+            episode_id=self.episode_id,
+            step=obs.step,
+            max_steps=self._max_steps,
+            instruction=self.task_config.get("instruction", ""),
+            pose_x=float(obs.pose.x),
+            pose_y=float(obs.pose.y),
+            pose_z=float(metadata.get("z", self.task_config.get("start_pose", {}).get("z", 0.0))),
+            yaw_deg=float(math.degrees(obs.pose.yaw)),
+            distance_to_goal=dist,
+            goal_name=self._goal_name,
+            skill_name=self.task_config.get("skill", {}).get("name", ""),
+            skill_latency_ms=float(response.latency_sec * 1000.0) if response else None,
+            command_mode=command.mode.value if command else "",
+            command_v=float(command.v) if command else 0.0,
+            command_w=float(command.w) if command else 0.0,
+            response_stop=bool(response.stop) if response else False,
+            response_reason=str(response.reason) if response else "",
+            waypoint_count=len(response.waypoint_plan) if response else 0,
+            raw_output_keys=list(response.raw_output.keys()) if response else [],
+            phase=response_metadata.get("input_phase", ""),
+            history_size=response_metadata.get("history_size"),
+            actions=list(response.action_commands) if response else [],
+            raw_text=str(response_metadata.get("raw_text", "")),
+            arrive_prob=float(response.arrive_pred) if response else None,
+        )
+        return annotate_frame(rgb, ctx, panel_width=self.overlay_width)
 
     def _record_final_pose(self, obs) -> None:
         metadata = dict(obs.metadata or {})

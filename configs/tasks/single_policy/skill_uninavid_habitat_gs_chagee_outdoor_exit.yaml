@@ -1,0 +1,95 @@
+episode_id: uninavid_habitat_gs_chagee_outdoor_exit_test
+instruction: "First turn right and rotate 360 degrees to observe the environment, then walk to the open outdoor area and stop."
+scene_id: chagee
+
+runner:
+  # Only produce the video summary; do not save individual frame JPEGs.
+  record_frame_images: false
+  video_fps: 10.0
+  annotate_video: true
+  overlay_width: 520
+
+# Default camera start point (snapped to the fixed navmesh).
+# I2O2I coordinates: x=front, y=left, z=up, yaw around +z (radians).
+start_pose:
+  x: 0.0
+  y: 0.0
+  z: 1.2
+  yaw: 0.0
+
+# Goal placed in the connected outdoor/open area reachable from the start.
+goal_name: outdoor_exit
+goal_xyz: [-129.8009, -28.2590, -0.1898]
+success_distance_m: 2.5
+target_xy: [-129.8009, -28.2590]
+goal_threshold: 2.5
+
+sim:
+  backend: habitat_gs
+  headless: true
+  # The run script selects the physical GPU with CUDA_VISIBLE_DEVICES.
+  gpu_id: 0
+  env_kind: indoor
+  building_hint: source_building
+  floor_hint: 1F
+  place_hint: corridor
+
+  scene:
+    scene: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/habitat_gs/chagee/chagee_yup_fixed.gs.ply
+    scene_dataset_config_file: default
+    navmesh_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/habitat_gs/chagee/chagee_yup_fixed.navmesh
+    default_agent_navmesh: false
+    enable_physics: false
+    seed: 0
+    goals:
+      outdoor_exit:
+        x: -129.8009
+        y: -28.2590
+
+  sensor:
+    color_sensor: true
+    depth_sensor: true
+    semantic_sensor: false
+    width: 640
+    height: 480
+    hfov: 90
+    single_view: true
+
+  agent:
+    agent_id: 0
+    height_y: 1.2
+    snap_to_navmesh_on_reset: true
+
+  control:
+    discrete: true
+    turn_threshold_radps: 0.1
+    forward_action: move_forward
+    turn_left_action: turn_left
+    turn_right_action: turn_right
+    velocity_step_count: 1
+    waypoint_max_steps: 32
+    waypoint_goal_radius: 0.5
+
+  region_hints:
+    domain: indoor
+    building: source_building
+    floor: 1F
+    place: corridor
+
+skill:
+  name: uninavid
+  server_url: http://127.0.0.1:8020
+  timeout_sec: 60.0
+  image_width: 224
+  image_height: 224
+  controller_hz: 10.0
+  forward_mps: 2.0
+  turn_radps: 1.5
+  stop_threshold: 0.5
+
+controller:
+  control_dt_sec: 0.1
+  linear_speed: 2.0
+  angular_speed: 1.5
+  max_linear_speed: 2.0
+  max_angular_speed: 1.5

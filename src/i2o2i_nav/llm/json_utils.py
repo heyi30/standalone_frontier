@@ -49,9 +49,14 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 # Location state validation
 # -----------------------------------------------------------------------------
 
-VALID_DOMAINS = {"indoor", "outdoor", "unknown"}
-VALID_BUILDING_TYPES = {"source", "target", "other", "unknown", ""}
-VALID_FLOORS = {"1F", "2F", "3F", "4F", "B1", "unknown", ""}
+VALID_DOMAINS = {"indoor", "outdoor", "transition", "semi_outdoor", "unknown"}
+VALID_BUILDING_TYPES = {"source_building", "target_building", "other_building", "unknown", ""}
+BUILDING_ALIASES = {
+    "source": "source_building",
+    "target": "target_building",
+    "other": "other_building",
+}
+VALID_FLOORS = {"1F", "2F", "3F", "4F", "B1", "OUTDOOR", "UNKNOWN", ""}
 
 
 def validate_location_state_json(data: Any) -> Dict[str, Any]:
@@ -68,12 +73,17 @@ def validate_location_state_json(data: Any) -> Dict[str, Any]:
         domain = "unknown"
 
     building = str(data.get("building", "unknown")).lower()
+    building = BUILDING_ALIASES.get(building, building)
     if building not in VALID_BUILDING_TYPES:
         building = "unknown"
 
     floor = str(data.get("floor", "unknown")).upper()
     if floor not in VALID_FLOORS:
         floor = "unknown"
+    if floor == "UNKNOWN":
+        floor = "unknown"
+    if floor == "OUTDOOR":
+        floor = "outdoor"
 
     place = str(data.get("place", "")).strip()
     near_entrance = bool(data.get("near_entrance", False))
