@@ -1,0 +1,29 @@
+episode_id: uninavid_demo
+instruction: "Find the exit and go outside."
+scene_id: mock_default
+sim:
+  backend: mock
+  headless: true
+  domain_hint: indoor
+  building_hint: source_building
+  floor_hint: 1F
+  place_hint: corridor
+start_pose:
+  x: 2.0
+  y: 2.0
+  z: 0.6
+  yaw: 0.0
+goal_xyz: [18.0, 2.5, 0.6]
+success_distance_m: 0.1
+target_xy: [18.0, 2.5]
+goal_threshold: 0.1
+goal_name: target_poi
+runner:
+  step_delay_sec: 0.5
+skill:
+  name: mock
+  timeout_sec: 60.0
+controller:
+  control_dt_sec: 0.1
+  linear_speed: 0.1
+  angular_speed: 0.1

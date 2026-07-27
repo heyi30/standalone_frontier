@@ -1,0 +1,3 @@
+name: trajectory
+skill_type: trajectory
+trajectory_dir: src/i2o2i_nav/skills/trajectories

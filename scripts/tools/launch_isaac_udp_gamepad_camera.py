@@ -9,7 +9,7 @@ Controls:
   - Left stick X/Y: strafe and move forward/back.
   - Right stick X: yaw.
   - LB/RB: descend/ascend.
-  - LT/RT: optional speed multipliers.
+  - LT/RT: analog speed multipliers (default 2x/3x).
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ DEFAULT_SIM_CONFIG = REPO_ROOT / "configs" / "sim" / "isaac_3dgs.yaml"
 DEFAULT_CAMERA_CONFIG = REPO_ROOT / "configs" / "sim" / "camera.yaml"
 DEFAULT_FRONTIER_PYTHON = REPO_ROOT / "libs" / "standalone_frontier" / "python"
 DEFAULT_FRONTIER_OUTPUT = REPO_ROOT / "out" / "frontier_grid.png"
+DEFAULT_LT_MULTIPLIER = 2.0
+DEFAULT_RT_MULTIPLIER = 3.0
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -282,6 +284,37 @@ def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -
         "height": int(height),
     }
     return SimulationApp(launch_config)
+
+
+def _load_world_api() -> tuple[Any, Any]:
+    try:
+        from isaacsim.core.api import World
+        from isaacsim.core.utils.stage import open_stage
+    except ImportError:
+        from omni.isaac.core import World  # type: ignore[no-redef]
+        from omni.isaac.core.utils.stage import open_stage  # type: ignore[no-redef]
+    return World, open_stage
+
+
+def _update_app(sim_app: Any, frames: int = 1) -> None:
+    update = getattr(sim_app, "update", None)
+    if update is None:
+        return
+    for _ in range(max(0, int(frames))):
+        update()
+
+
+def _wait_for_stage_load(sim_app: Any, max_frames: int = 600) -> None:
+    try:
+        from isaacsim.core.experimental.utils.stage import is_stage_loading
+    except ImportError:
+        return
+
+    for _ in range(max(0, int(max_frames))):
+        if not is_stage_loading():
+            return
+        _update_app(sim_app)
+    print(f"[viewer] Stage still reports loading after {max_frames} app frames; continuing.")
 
 
 def _make_np_array(values: list[float]) -> Any:
@@ -550,7 +583,10 @@ def create_camera(
     hfov_deg: float,
     headless: bool,
 ) -> Any:
-    from omni.isaac.sensor import Camera
+    try:
+        from isaacsim.sensors.camera import Camera
+    except ImportError:
+        from omni.isaac.sensor import Camera  # type: ignore[no-redef]
     from pxr import UsdGeom
     from i2o2i_nav.sim.isaac.camera import euler_to_quat_wxyz
 
@@ -628,12 +664,13 @@ def run() -> int:
             int(sim_camera_config["height"]),
         )
 
-        from omni.isaac.core import World
-        from omni.isaac.core.utils.stage import open_stage
         from i2o2i_nav.sim.isaac.camera import CameraAction, CameraPose, apply_camera_action
         from i2o2i_nav.sim.isaac.lidar import CameraBoundRaycastLidar
 
+        World, open_stage = _load_world_api()
         open_stage(str(usd_path))
+        _update_app(sim_app, frames=2)
+        _wait_for_stage_load(sim_app)
         world = World(
             stage_units_in_meters=1.0,
             physics_dt=float(sim_config["physics_dt"]),
@@ -681,8 +718,10 @@ def run() -> int:
 
         print(f"[viewer] USD: {usd_path}")
         print("[viewer] Controls: left stick move/strafe, right stick X yaw, LB down, RB up")
-        if float(control_config["lt_multiplier"]) != 1.0 or float(control_config["rt_multiplier"]) != 1.0:
-            print("[viewer] LT/RT speed multipliers enabled")
+        lt_multiplier = float(control_config.get("lt_multiplier", DEFAULT_LT_MULTIPLIER))
+        rt_multiplier = float(control_config.get("rt_multiplier", DEFAULT_RT_MULTIPLIER))
+        if lt_multiplier != 1.0 or rt_multiplier != 1.0:
+            print(f"[viewer] LT/RT speed multipliers enabled: LT={lt_multiplier:.1f}x RT={rt_multiplier:.1f}x")
         target_dt = 1.0 / max(float(viewer_config["tick_hz"]), 1.0)
         last_time = time.monotonic()
         last_print = 0.0
@@ -699,8 +738,8 @@ def run() -> int:
             state = receiver.active_state(loop_start)
             multiplier = _speed_multiplier(
                 state,
-                float(control_config["lt_multiplier"]),
-                float(control_config["rt_multiplier"]),
+                lt_multiplier,
+                rt_multiplier,
             )
 
             forward_axis = -state.ly if bool(control_config["sdl_left_y"]) else state.ly

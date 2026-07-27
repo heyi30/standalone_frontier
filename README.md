@@ -357,7 +357,54 @@ bash scripts/run/workflows/scripts/run_kimi_vln_workflow.sh
 
 该 runner 每次请求一个 VLN 后执行约 `1 / controller_dt` 个 simulator step；默认 `controller_dt=0.1s` 时等价于执行 10 步。SocialNav active 时，触发下一次 Kimi 决策的位移阈值是基础阈值的 3 倍。记忆文件由 `src/i2o2i_nav/skills/memory_writer.py` 写入 `out/memory/YYYY-MM-DD_HHMM/`。
 
-### 9. IsaacSim raycast 2D LiDAR
+### 9. Habitat-GS 键盘相机 viewer
+
+`scripts/tools/launch_habitat_gs_keyboard_camera.sh` 在 `szj_habitat_gs` conda 环境中启动 Habitat-GS 键盘控制相机观察器，用于加载 `.gs.ply` Gaussian Splatting 场景和 `.navmesh` 导航网格，通过 OpenCV 窗口交互漫游。
+
+运行示例（默认 `scene56`）：
+
+```bash
+export DISPLAY=:0
+bash scripts/tools/launch_habitat_gs_keyboard_camera.sh --gpu 2
+```
+
+运行自定义场景（以 `chagee` 修复后的资产为例）：
+
+```bash
+export DISPLAY=:0
+bash scripts/tools/launch_habitat_gs_keyboard_camera.sh \
+  --scene assets/scenes/habitat_gs/chagee/chagee_yup_fixed.gs.ply \
+  --navmesh assets/scenes/habitat_gs/chagee/chagee_yup_fixed.navmesh \
+  --gpu 2
+```
+
+常用参数：
+
+| 参数 | 说明 |
+|------|------|
+| `--scene` | `.gs.ply` 渲染场景路径 |
+| `--navmesh` | `.navmesh` 导航网格路径 |
+| `--no-navmesh` | 不加载 navmesh |
+| `--gpu` | GPU 索引，同时设置 `CUDA_VISIBLE_DEVICES` 与 `EGL_DEVICE_ID` |
+| `--camera-pos x y height_y` | 初始位置 |
+| `--yaw-deg` | 初始朝向（度） |
+| `--width/--height` | 渲染分辨率 |
+
+键盘控制：
+
+- `W/S`：前进/后退
+- `A/D`：左右平移
+- `Q/E`：上升/下降
+- `←/→`：左右偏航
+- `+/-`：调整移动速度
+- `P`：打印当前 pose
+- `Y`：保存 pose 到 `out/habitat_gs_camera_pose.yaml`
+- `R`：重置到初始 pose
+- `ESC/0`：退出
+
+注意：ps2 服务器上 GNOME/Xorg 运行在 GPU 2，因此建议使用 `--gpu 2` 并设置 `DISPLAY=:0`；若 `--gpu 0` 可能出现 `could not connect to display` 或渲染/显示不匹配错误。`chagee` 场景需使用修复后的 `chagee_yup_fixed.gs.ply` 与 `chagee_yup_fixed.navmesh`，原始 `chagee_yup.*` 版本 y 轴朝下会导致画面倒立。
+
+### 10. IsaacSim raycast 2D LiDAR
 
 `src/i2o2i_nav/sim/isaac/lidar.py` 提供 camera-bound raycast 2D LiDAR 封装。配置从 `configs/sim/lidar.yaml` 读取，支持设置相机下方挂载高度、最近/最远距离、是否累积点云、水平射线密度、旋转频率和 FOV。
 
@@ -365,8 +412,7 @@ bash scripts/run/workflows/scripts/run_kimi_vln_workflow.sh
 
 `scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 raycast 2D LiDAR，并把扫描结果送入 frontier mapper；`+x/front` 为前向，`+y/left` 为左向。C++ frontier mapper 会按传入 odom 的 `z` 自动分层建图，固定每 `0.5m` 一层、`0.2m` 死区，进入新高度层时自动 reset。
 
-### 10. 单元测试
-### 10. 单元测试
+### 11. 单元测试
 
 ```bash
 python -m pytest -q

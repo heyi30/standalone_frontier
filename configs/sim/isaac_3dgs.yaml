@@ -1,5 +1,5 @@
 backend: isaac_sim
-usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz
+usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/chagee_merge_with_mesh.usdc
 headless: false
 physics_dt: 0.005
 rendering_dt: 0.02
@@ -71,8 +71,8 @@ udp_gamepad_camera:
     strafe_speed: 2.0
     vertical_speed: 1.0
     yaw_speed_deg: 120.0
-    lt_multiplier: 1.0
-    rt_multiplier: 1.0
+    lt_multiplier: 2.0
+    rt_multiplier: 3.0
     sdl_left_y: true
     invert_strafe: false
     invert_yaw: false
