@@ -49,7 +49,7 @@ mock:
   - 480
   - 640
 
-skills:
+policy:
   omninav:
     base_url: http://127.0.0.1:8010
     image_height: 480
@@ -91,19 +91,20 @@ vlm:
 
 cognitive:
   location_state_estimator:
-    backend: rule
+    backend: llm
+    send_front_image: true
+    send_metadata_region: true
+    image_max_size: 768
     llm:
       provider: kimi
       base_url_env: KIMI_BASE_URL
       api_key_env: KIMI_API_KEY
       model_env: KIMI_MODEL
-      timeout_sec: 20.0
-      max_retries: 1
+      timeout_sec: 45.0
+      max_retries: 2
+      retry_delay_sec: 1.0
       temperature: 0.0
       max_tokens: 1024
-      image_max_size: 640
-      send_front_image: true
-      send_metadata_region: true
     fusion:
       fallback_to_rule_on_error: true
       prefer_sim_region_when_confident: true
@@ -116,17 +117,17 @@ cognitive:
       call_on_low_confidence: true
 
   task_decomposer:
-    backend: rule
+    backend: llm
     llm:
       provider: kimi
       base_url_env: KIMI_BASE_URL
       api_key_env: KIMI_API_KEY
       model_env: KIMI_MODEL
-      timeout_sec: 30.0
+      timeout_sec: 45.0
       max_retries: 2
-      temperature: 0.1
-      max_tokens: 2048
-      image_max_size: 640
+      retry_delay_sec: 1.0
+      temperature: 0.0
+      max_tokens: 3072
       send_front_image: false
     validation:
       allow_blocked_unknown_goal: true

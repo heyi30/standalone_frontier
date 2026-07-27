@@ -27,7 +27,7 @@ workflows:
   outdoor_route:
     instruction: "Follow the outdoor route to the target building."
 coordinator:
-  skill_router:
+  policy_router:
     workflow_plan:
       - exit_nav
       - outdoor_route

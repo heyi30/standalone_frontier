@@ -1,0 +1,24 @@
+tools:
+  view_segmentation:
+    # Backend choices: mock | sam3
+    backend: mock
+
+    # SAM3-specific settings (only used when backend=sam3)
+    model_path: ${SEGMENTATION_MODEL_PATH:}
+    device: cuda:0
+    dtype: bfloat16
+    threshold: 0.45
+    top_k: 3
+
+    # Query alias map: normalize Chinese / synonyms to backend labels
+    aliases:
+      门: door
+      电梯: elevator
+      楼梯: stairs
+
+    # Mock backend example masks (only used when backend=mock)
+    mock_masks:
+      - bbox_xyxy: [50.0, 60.0, 150.0, 200.0]
+        confidence: 0.92
+      - bbox_xyxy: [180.0, 90.0, 280.0, 220.0]
+        confidence: 0.34

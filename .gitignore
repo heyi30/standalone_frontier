@@ -2,4 +2,7 @@ out/
 .pytest_cache/
 assets/
 *.pyc
-kimi.yaml
+__pycache__/
+tests/tools/**/result_*.json
+*.egg-info/
+src/*.egg-info/

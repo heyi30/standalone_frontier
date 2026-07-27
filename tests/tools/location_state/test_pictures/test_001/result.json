@@ -1,0 +1,42 @@
+{
+  "image": "tests/tools/location_state/test_pictures/test_001/test.png",
+  "provider": "kimi",
+  "model": "moonshot-v1-8k-vision-preview",
+  "phase": "exit_nav",
+  "timing": {
+    "wall_ms": 3820.1,
+    "llm_latency_ms": 3818.4354305267334
+  },
+  "tokens": {
+    "prompt_tokens": 1508,
+    "completion_tokens": 102,
+    "total_tokens": 1610
+  },
+  "result": {
+    "domain": "indoor",
+    "building": "unknown",
+    "floor": "unknown",
+    "place": "corridor",
+    "confidence": 0.8,
+    "source": "llm",
+    "near_entrance": false,
+    "near_exit": false,
+    "latency_ms": 3818.4354305267334,
+    "llm_evidence": "The image shows an interior space with walls, artificial lighting, and a door, indicating an indoor corridor without visible signs of being near an entrance or exit."
+  },
+  "evidence": {
+    "pose": {
+      "x": 0.0,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "sim_region": {},
+    "source": "llm",
+    "llm_confidence": 0.8,
+    "llm_evidence": "The image shows an interior space with walls, artificial lighting, and a door, indicating an indoor corridor without visible signs of being near an entrance or exit.",
+    "latency_ms": 3818.4354305267334,
+    "model": "moonshot-v1-8k-vision-preview",
+    "near_entrance": false,
+    "near_exit": false
+  }
+}

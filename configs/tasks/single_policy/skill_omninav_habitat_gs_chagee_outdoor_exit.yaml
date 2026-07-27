@@ -1,0 +1,93 @@
+episode_id: omninav_habitat_gs_chagee_outdoor_exit_test
+instruction: "首先原地旋转360度查看环境，然后走到露天的室外，然后停下。"
+scene_id: chagee
+
+runner:
+  # Only produce the video summary; do not save individual frame JPEGs.
+  record_frame_images: false
+  video_fps: 10.0
+  annotate_video: true
+  overlay_width: 360
+  completion_mode: model_stop
+
+# Default camera start point (snapped to the fixed navmesh).
+# I2O2I coordinates: x=front, y=left, z=up, yaw around +z (radians).
+start_pose:
+  x: 0.0
+  y: 0.0
+  z: 1.2
+  yaw: 0.0
+
+# Goal completion is determined by OmniNav model's own stop signal (completion_mode: model_stop).
+goal_name: outdoor_exit
+
+sim:
+  backend: habitat_gs
+  headless: true
+  # The run script selects the physical GPU with CUDA_VISIBLE_DEVICES.
+  gpu_id: 0
+  env_kind: indoor
+  building_hint: source_building
+  floor_hint: 1F
+  place_hint: corridor
+
+  scene:
+    scene: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/habitat_gs/chagee/chagee_yup_fixed.gs.ply
+    scene_dataset_config_file: default
+    navmesh_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/habitat_gs/chagee/chagee_yup_fixed.navmesh
+    default_agent_navmesh: false
+    enable_physics: false
+    seed: 0
+    goals:
+      outdoor_exit:
+        x: -129.8009
+        y: -28.2590
+
+  sensor:
+    color_sensor: true
+    depth_sensor: true
+    semantic_sensor: false
+    width: 640
+    height: 480
+    hfov: 90
+    single_view: false
+
+  agent:
+    agent_id: 0
+    height_y: 1.2
+    snap_to_navmesh_on_reset: true
+
+  control:
+    discrete: true
+    turn_threshold_radps: 0.1
+    forward_action: move_forward
+    turn_left_action: turn_left
+    turn_right_action: turn_right
+    velocity_step_count: 1
+    waypoint_max_steps: 32
+    waypoint_goal_radius: 0.5
+
+  region_hints:
+    domain: indoor
+    building: source_building
+    floor: 1F
+    place: corridor
+
+skill:
+  name: omninav
+  server_url: http://127.0.0.1:8010
+  timeout_sec: 120.0
+  image_width: 640
+  image_height: 480
+  max_waypoint_norm_m: 1.0
+  waypoint_scale: 5.0
+  use_all_model_waypoints: true
+  use_recover_angle: false
+
+controller:
+  control_dt_sec: 0.1
+  linear_speed: 2.0
+  angular_speed: 1.5
+  max_linear_speed: 2.0
+  max_angular_speed: 1.5
+  waypoint_lookahead_index: 0

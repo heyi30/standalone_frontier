@@ -1,0 +1,16 @@
+{
+  "instruction": "去最近的711便利店",
+  "location_state": {
+    "domain": "indoor",
+    "building": "source",
+    "floor": "1F",
+    "place": "lobby"
+  },
+  "map_context": {
+    "pois": [
+      {"name": "711便利店", "type": "poi", "building": "target_building", "floor": "B1", "xy": [5.0, -3.0]}
+    ],
+    "buildings": ["source_building", "target_building"],
+    "exit_floor": "1F"
+  }
+}

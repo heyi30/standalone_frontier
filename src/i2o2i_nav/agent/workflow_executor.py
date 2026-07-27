@@ -8,7 +8,7 @@ from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.planning_types import SubTask, WorkflowStepResult
 from i2o2i_nav.common.types import LocationState, Observation
 from i2o2i_nav.control.local_controller import LocalController
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 from i2o2i_nav.workflows.base import Workflow
 from i2o2i_nav.workflows.registry import WorkflowRegistry
 

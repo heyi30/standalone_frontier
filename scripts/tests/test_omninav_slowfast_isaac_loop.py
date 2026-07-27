@@ -34,11 +34,11 @@ DEFAULT_CAMERA_CONFIG = REPO_ROOT / "configs" / "sim" / "camera.yaml"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from i2o2i_nav.common.types import Observation, Pose, SkillRequest
+from i2o2i_nav.common.types import Observation, Pose, PolicyRequest
 from i2o2i_nav.control.local_controller import LocalController
 from i2o2i_nav.sim.isaac.lidar import load_lidar_config
 from i2o2i_nav.sim.isaac_env import IsaacSimSimulator
-from i2o2i_nav.skills.adapters.omninav_slowfast import OmniNavSlowFastSkill
+from i2o2i_nav.policy.adapters.omninav_slowfast import OmniNavSlowFastPolicy
 
 
 TARGET_REACHED_RADIUS_M = 0.2
@@ -96,10 +96,10 @@ def build_request(
     frontier_result: Any | None,
     sim_config: dict[str, Any],
     instruction: str,
-) -> SkillRequest:
+) -> PolicyRequest:
     request_obs = obs.copy()
     request_obs.metadata["frontier"] = frontier_metadata(frontier_result, sim_config)
-    return SkillRequest(
+    return PolicyRequest(
         instruction=instruction,
         observation=request_obs,
         metadata={"frontiers": request_obs.metadata["frontier"].get("frontiers", [])},
@@ -275,7 +275,7 @@ def run(args: argparse.Namespace) -> int:
     )
     print(f"[slowfast] sim.reset() done, initial pose={initial_obs.pose.to_dict()}")
 
-    skill = OmniNavSlowFastSkill(skill_config)
+    skill = OmniNavSlowFastPolicy(skill_config)
     print(f"[slowfast] skill server_url: {skill.server_url}")
     print("[slowfast] calling skill.health()...")
     health = skill.health()

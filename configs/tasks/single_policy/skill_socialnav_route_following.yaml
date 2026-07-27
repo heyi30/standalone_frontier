@@ -1,6 +1,6 @@
 episode_id: socialnav_route_following_test
 instruction: "Follow the outdoor route to the destination while avoiding pedestrians and obstacles."
-scene_id: test01
+scene_id: nyby_k7
 sim:
   backend: isaac_sim
   usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz

@@ -28,8 +28,12 @@
 - 真实服务 smoke test 只在 server 可用时手动运行
 - `tests/test_no_d2d_runtime_imports.py` 通过 AST 扫描保证 `src/i2o2i_nav` 与 `scripts/run` 没有 `d2d_navagent` 运行时导入
 
+## 用户偏好
+
+- **不要擅自提交 git commit**。除非用户明确说“提交”或“commit”，否则只修改代码/文件，不执行 `git commit`、`git merge`、`git push` 等变更仓库历史的操作。可以在建议中列出推荐 commit message，但把最终提交动作留给用户确认。
+
 ## 交接原则
 
-- `SkillResponse.stop=True` 不能直接切换 workflow，必须经 `TransitionVerifier`
+- `PolicyResponse.stop=True` 不能直接切换 workflow，必须经 `TransitionVerifier`
 - Brain agent 不直接产生 `ControlCommand`，不绕过 verifier
 - 真实失败、false transition、wrong entrance 必须进入 trace 和 metrics，不能用几何 fallback 伪造成功

@@ -18,7 +18,7 @@ if str(src_root) not in sys.path:
     sys.path.insert(0, str(src_root))
 
 from i2o2i_nav.agent.i2o2i_agent import I2O2IAgent
-from i2o2i_nav.agent.skill_runner import SkillRunner
+from i2o2i_nav.agent.policy_runner import PolicyRunner
 from i2o2i_nav.common.logging import get_logger
 
 
@@ -91,9 +91,9 @@ def main() -> int:
 
     is_workflow_task = "workflows" in task_config or "workflow_plan" in task_config
     if is_workflow_task:
-        runner: SkillRunner | I2O2IAgent = I2O2IAgent(task_config, out_dir)
+        runner: PolicyRunner | I2O2IAgent = I2O2IAgent(task_config, out_dir)
     else:
-        runner = SkillRunner(task_config, out_dir)
+        runner = PolicyRunner(task_config, out_dir)
 
     try:
         summary = runner.run(max_steps=args.max_steps)

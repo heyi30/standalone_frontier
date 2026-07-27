@@ -10,7 +10,7 @@ I2O2I-Nav 不训练新的端到端导航策略，而是把现有 VLN policy（Un
 - **CognitiveToolRegistry** 提供受控工具（位置估计、目标 grounding、任务分解、切换验证、进度监控、恢复）；
 - **TaskDecomposer** 把自然语言任务分解为有序 `SubTask` / `TaskPlan`；
 - **Workflow** 定义阶段目标与交接条件；
-- **VLN policy skill** 产生局部导航决策；
+- **VLN policy** 产生局部导航决策；
 - **Cross-interface coordination**（`LocationState`、`TransitionVerifier`、`LongHorizonMemory`、`RecoveryManager`、`ProgressMonitor`）约束阶段切换与失败恢复。
 
 当前版本聚焦 P0–P4 的长程 agent 架构，最小闭环为：
@@ -51,10 +51,10 @@ P5 benchmark schema、IsaacSim/3DGS env adapter、batch runner、`EntranceGround
 │                  WorkflowExecutor + WorkflowRegistry                 │
 │   FloorTransitionWorkflow -> ExitNavWorkflow -> OutdoorRouteWorkflow │
 └──────────────────────────────┬──────────────────────────────────────┘
-                               │ skill requests
+                               │ policy requests
 ┌──────────────────────────────▼──────────────────────────────────────┐
-│                     Skill / Adapter Layer                            │
-│   UniNaVid adapter │ SocialNav adapter │ OmniNav adapter │ Mock skill│
+│                     Policy / Adapter Layer                           │
+│   UniNaVid adapter │ SocialNav adapter │ OmniNav adapter │ Mock policy│
 └──────────────────────────────┬──────────────────────────────────────┘
                                │ HTTP / local call
 ┌──────────────────────────────▼──────────────────────────────────────┐
@@ -67,7 +67,7 @@ P5 benchmark schema、IsaacSim/3DGS env adapter、batch runner、`EntranceGround
 
 - LLM **不直接输出**速度、转角、waypoint 等 `ControlCommand`；
 - 阶段切换必须经 `TransitionVerifier` 验证；
-- `SkillResponse.stop` 只是完成候选，不等于子任务完成。
+- `PolicyResponse.stop` 只是完成候选，不等于子任务完成。
 
 ---
 
@@ -85,34 +85,35 @@ I2O2I/
 ├── configs/                  # YAML 配置
 │   ├── agent/
 │   │   └── kimi.yaml         # brain agent 配置示例（可换 provider）
+│   ├── d2d.yaml              # 顶层默认配置与 coordinator 默认值
 │   ├── sim/
 │   │   ├── camera.yaml       # UDP gamepad camera viewer 防穿模参数
 │   │   ├── isaac_3dgs.yaml   # IsaacSim/3DGS 与 UDP gamepad camera viewer 启动参数
 │   │   ├── lidar.yaml        # camera-bound raycast 2D LiDAR 参数
 │   │   └── mock.yaml         # Mock 场景定义
-│   ├── skills/
-│   │   ├── socialnav.yaml    # SocialNav skill 默认参数
-│   │   └── uninavid.yaml     # UniNaVid skill 默认参数
+│   ├── policy/
+│   │   ├── omninav_slowfast.yaml   # OmniNav-SlowFast policy 默认参数
+│   │   ├── socialnav.yaml          # SocialNav policy 默认参数
+│   │   └── uninavid.yaml           # UniNaVid policy 默认参数
 │   └── tasks/                # 任务配置
-│       ├── single_policy/                        # 单个 VLN policy / skill 任务
+│       ├── single_policy/                        # 单个 VLN policy 任务
 │       │   ├── mock_l1_exitnav.yaml
 │       │   ├── mock_l2_entrancenav.yaml
 │       │   ├── skill_omninav_indoor_exit.yaml
 │       │   ├── skill_socialnav_route_following.yaml
 │       │   ├── skill_uninavid_exitnav.yaml
+│       │   └── skill_uninavid_indoor_exit.yaml
 │       └── workflows/                            # 完整 I2O2I task / workflow / agent
 │           ├── i2o2i_exitnav_outdoorroute.yaml
 │           ├── mock_exitnav_outdoorroute.yaml
 │           ├── mock_i2o2i_brain_floor_transition.yaml   # 脑-first 楼层转换 mock
 │           └── mock_l3_i2o2i_full.yaml
 ├── docs/
-│   ├── I2O2I_Nav_Proposal.md                         # 项目提案
-│   └── plan/
-│       ├── d2d_navagent_migration_plan.md            # D2D 迁移计划
-│       ├── i2o2i_agent_brain_rearchitecture_plan.md  # 脑-first 改造计划
-│       └── skill_action_controller_refactor.md       # action/controller 重构计划
+│   ├── I2O2I_Nav_Proposal.md                  # 项目提案
+│   └── cognitive_component_construction_plan.md   # cognitive 组件建设计划
 ├── out/                      # 运行输出
 │   ├── cache/                # 运行时缓存
+│   ├── frontier_debug/       # frontier 调试输出
 │   ├── runs/                 # episode 运行结果
 │   ├── tests/                # 测试产物
 │   └── tmp/
@@ -126,46 +127,89 @@ I2O2I/
 │   │   │   └── run_uninavid_indoor_exit.sh
 │   │   └── workflows/                        # 完整 I2O2I task / workflow / agent
 │   │       ├── run_exitnav_outdoorroute_kimi.sh
-│   │       └── run_mock_i2o2i_brain.sh       # 脑-first mock smoke
+│   │       ├── run_mock_i2o2i_brain.sh       # 脑-first mock smoke
+│   │       └── run_uninavid_then_socialnav.sh
 │   ├── services/             # 外部服务启动脚本
 │   │   ├── start_socialnav_server.sh
 │   │   └── start_uninavid_server.sh
 │   ├── tests/                # smoke test
+│   │   ├── test_omninav_slowfast_isaac_loop.py
+│   │   ├── test_omninav_slowfast_isaac_loop.sh
 │   │   ├── test_skill_isaacsim_short.sh
 │   │   └── test_skills_smoke.py
-│   └── tools/                # 工具脚本（含 UDP Xbox 手柄相机 viewer）
+│   ├── tools/                # 工具脚本（含 UDP Xbox 手柄相机 viewer）
+│   │   ├── launch_isaac_udp_gamepad_camera.py
+│   │   ├── launch_isaac_udp_gamepad_camera.sh
+│   │   └── las                       # （占位空文件）
+│   └── utils/
+│       └── stitch_run_video.py       # 拼接运行视频
 ├── src/
 │   └── i2o2i_nav/            # I2O2I 主代码
 │       ├── agent/            # 顶层运行器
 │       ├── benchmark/        # benchmark 预留（当前空）
 │       ├── common/           # 类型定义、日志、图像工具、工具函数
 │       ├── control/          # 局部控制器与策略
-│       ├── coordinator/      # 跨接口协调核心
+│       ├── tools/            # Agent 可调用的认知工具与跨接口协调
+│       │   ├── cognitive_tools.py
+│       │   ├── location_state/       # 位置状态估计器（rule / llm / hybrid）
+│       │   ├── task_decomposer/      # 任务拆分器（rule / llm / hybrid）
+│       │   ├── long_horizon_memory/  # 长程记忆
+│       │   ├── transition_verifier/  # 阶段切换验证（rule / llm / hybrid）
+│       │   ├── spatial_memory/       # 空间拓扑记忆
+│       │   ├── spatial_grounding/    # 视觉/地图实体 grounding
+│       │   ├── memory.py             # 兼容 shim
+│       │   ├── transition_verifier.py# 兼容 shim
+│       │   ├── progress_monitor.py
+│       │   ├── recovery.py
+│       │   └── skill_router.py
 │       ├── evaluation/       # 评估预留（当前空）
 │       ├── llm/              # LLM 客户端（含 Kimi）
 │       ├── recording/        # trace/video/报告记录
 │       ├── sim/              # 仿真器抽象与适配（含 native IsaacSim）
-│       ├── skills/           # skill 抽象与 HTTP adapters
+│       │   └── isaac/        # IsaacSim native 实现
+│       ├── policy/           # VLN policy 抽象与 HTTP adapters
+│       │   └── adapters/
 │       └── workflows/        # 任务级 workflow
-└── tests/                    # pytest 测试套件
-    ├── test_agent_brain_loop.py
-    ├── test_brain_agent.py
-    ├── test_cognitive_tool_registry.py
-    ├── test_floor_transition_workflow.py
-    ├── test_isaac_sim_imports.py
-    ├── test_llm_factory.py
-    ├── test_local_controller.py
-    ├── test_location_state.py
-    ├── test_memory.py
-    ├── test_mock_l3_episode.py
-    ├── test_no_d2d_runtime_imports.py
-    ├── test_omninav_adapter.py
-    ├── test_socialnav_adapter.py
-    ├── test_task_decomposer.py
-    ├── test_trace_redaction.py
-    ├── test_transition_verifier.py
-    ├── test_uninavid_adapter.py
-    └── test_workflows.py
+└── tests/                    # pytest 测试套件（按模块分子目录）
+    ├── agent/
+    │   ├── test_agent_brain_loop.py
+    │   ├── test_brain_agent.py
+    │   └── test_mock_l3_episode.py
+    ├── tools/
+    │   ├── test_cognitive_tool_registry.py
+    │   ├── location_state/
+    │   │   └── test_location_state.py
+    │   ├── task_decomposer/
+    │   │   └── test_task_decomposer.py
+    │   ├── long_horizon_memory/
+    │   │   └── test_long_horizon_memory.py
+    │   ├── transition_verifier/
+    │   │   └── test_transition_verifier.py
+    │   ├── spatial_memory/
+    │   │   └── test_spatial_memory.py
+    │   ├── spatial_grounding/
+    │   │   └── test_spatial_grounding.py
+    ├── control/
+    │   └── test_local_controller.py
+    ├── dev/
+    │   └── task_decomposer_probe.py
+    ├── llm/
+    │   └── test_llm_factory.py
+    ├── migration/
+    │   └── test_no_d2d_runtime_imports.py
+    ├── recording/
+    │   └── test_trace_redaction.py
+    ├── sim/
+    │   ├── test_isaac_sim_imports.py
+    │   └── test_udp_gamepad_camera_height.py
+    ├── policy/
+    │   ├── test_omninav_adapter.py
+    │   ├── test_omninav_slowfast_adapter.py
+    │   ├── test_socialnav_adapter.py
+    │   └── test_uninavid_adapter.py
+    └── workflows/
+        ├── test_floor_transition_workflow.py
+        └── test_workflows.py
 ```
 
 ---
@@ -176,21 +220,21 @@ I2O2I/
 
 | 子包 | 核心文件 | 职责 |
 |------|----------|------|
-| `agent/` | `i2o2i_agent.py`, `brain_agent.py`, `skill_runner.py`, `workflow_executor.py` | 顶层 episode 运行器。`I2O2IAgent` 是 brain-first 长程 runner（slow system）；`BrainAgent` 通过 LLM 输出结构化 action（provider 无关）；`SkillRunner` 直接运行单个 VLN skill（fast system）；`WorkflowExecutor` 执行当前 `SubTask` 的 workflow |
-| `common/` | `types.py`, `planning_types.py`, `logging.py`, `image_utils.py`, `utils.py`, `route.py` | 数据契约：`DomainState`、`BuildingState`、`WorkflowPhase`、`GroundedGoal`、`SubTask`、`TaskPlan`、`ExecutiveAction`、`CognitiveToolCall/Result`、`Observation`、`ControlCommand`、`SkillRequest/Response`、`EpisodeSummary`、敏感信息 redaction、图像工具等 |
-| `control/` | `local_controller.py`, `controller_strategy.py` | 把 skill 输出（waypoint plan 或离散动作）转成统一 `ControlCommand`；支持显式物理量（meters/radians）与 legacy 固定速度 fallback |
-| `coordinator/` | `cognitive_tools.py`, `task_decomposer.py`, `location_state.py`, `transition_verifier.py`, `memory.py`, `skill_router.py`, `progress_monitor.py`, `recovery.py` | 跨接口协调：`CognitiveToolRegistry` 执行 brain agent 请求的工具；`TaskDecomposer` 生成 `TaskPlan`；`LocationStateEstimator` 估计域/建筑/楼层；`TransitionVerifier` 验证阶段切换；`LongHorizonMemory` 保存 portal/入口/失败证据；`SkillRouter` 选 workflow/skill；`ProgressMonitor` 检测 stuck；`RecoveryManager` 生成恢复命令 |
+| `agent/` | `i2o2i_agent.py`, `brain_agent.py`, `policy_runner.py`, `workflow_executor.py` | 顶层 episode 运行器。`I2O2IAgent` 是 brain-first 长程 runner（slow system）；`BrainAgent` 通过 LLM 输出结构化 action（provider 无关）；`PolicyRunner` 直接运行单个 VLN skill（fast system）；`WorkflowExecutor` 执行当前 `SubTask` 的 workflow |
+| `common/` | `types.py`, `planning_types.py`, `logging.py`, `image_utils.py`, `utils.py`, `route.py` | 数据契约：`DomainState`、`BuildingState`、`WorkflowPhase`、`GroundedGoal`、`SubTask`、`TaskPlan`、`ExecutiveAction`、`CognitiveToolCall/Result`、`Observation`、`ControlCommand`、`PolicyRequest/Response`、`EpisodeSummary`、敏感信息 redaction、图像工具等 |
+| `control/` | `local_controller.py`, `controller_strategy.py` | 把 policy 输出（waypoint plan 或离散动作）转成统一 `ControlCommand`；支持显式物理量（meters/radians）与 legacy 固定速度 fallback |
+| `tools/` | `cognitive_tools.py`, `task_decomposer/`, `location_state/`, `long_horizon_memory/`, `transition_verifier/`, `spatial_memory/`, `spatial_grounding/`, `memory.py`, `transition_verifier.py`, `skill_router.py`, `progress_monitor.py`, `recovery.py` | 跨接口协调：`CognitiveToolRegistry` 执行 brain agent 请求的工具；`TaskDecomposer`（rule / llm / hybrid）生成 `TaskPlan`；`LocationStateEstimator`（rule / llm / hybrid）估计域/建筑/楼层；`LongHorizonMemory` 保存 portal/入口/失败证据；`TransitionVerifier` 验证阶段切换；`SpatialMemory` 维护空间拓扑记忆；`SpatialGrounding` 把语义目标对应到视觉/地图实体；`PolicyRouter` 选 workflow/policy；`ProgressMonitor` 检测 stuck；`RecoveryManager` 生成恢复命令 |
 | `llm/` | `base.py`, `factory.py`, `openai_compatible_client.py`, `openai_client.py`, `kimi_client.py`, `deepseek_client.py`, `qwen_client.py`, `anthropic_client.py` | LLM 客户端抽象、工厂与多 provider 实现；OpenAI-compatible 客户端共用同一协议，Anthropic 单独实现 |
 | `recording/` | `event_recorder.py`, `frame_recorder.py`, `video_recorder.py` | 输出 `trace.jsonl`、帧、视频、`summary.json`、`analysis_report.md` |
 | `sim/` | `base.py`, `factory.py`, `mock.py`, `isaac_env.py`, `isaac/` | 仿真器抽象与工厂；`MockSimulator` 用于回归测试；`IsaacSimSimulator` 与 `i2o2i_nav.sim.isaac.*` 原生对接 IsaacSim |
-| `skills/` | `base.py`, `registry.py`, `types.py`, `observation_builder.py`, `output_normalizer.py`, `payload_builder.py`, `route_segment_provider.py`, adapters/ | Skill 抽象、注册表、observation 构建、输出归一化、payload 构造、户外路段提供者；adapters 含 `mock.py`、`uninavid.py`、`socialnav.py`、`omninav.py`，通过 HTTP 调用外部服务 |
+| `policy/` | `base.py`, `registry.py`, `types.py`, `observation_builder.py`, `output_normalizer.py`, `payload_builder.py`, `route_segment_provider.py`, adapters/ | VLN policy 抽象、注册表、observation 构建、输出归一化、payload 构造、户外路段提供者；adapters 含 `mock.py`、`uninavid.py`、`socialnav.py`、`omninav.py`、`omninav_slowfast.py`，通过 HTTP 调用外部服务 |
 | `workflows/` | `base.py`, `registry.py`, `exit_nav.py`, `outdoor_route.py`, `floor_transition.py` | 任务级 workflow 注册表与实现：`ExitNavWorkflow`（室内→出口→室外）、`OutdoorRouteWorkflow`（室外路线→目标入口）、`FloorTransitionWorkflow`（楼层转换） |
 
 ## 运行器
 
 | 运行器 | 入口脚本 | 用途 | 任务配置特征 |
 |--------|----------|------|--------------|
-| SkillRunner | `scripts/run/run_task.py` | 单个 VLN skill / policy smoke test | 不含 `workflows` 字段 |
+| PolicyRunner | `scripts/run/run_task.py` | 单个 VLN policy smoke test | 不含 `workflows` 字段 |
 | I2O2IAgent | `scripts/run/run_task.py` | 完整 workflow / brain agent 长程任务 | 含 `workflows` 字段 |
 
 `scripts/run/run_task.py` 是标准任务入口。建议优先通过 `scripts/run/single_policy/*.sh` 或 `scripts/run/workflows/*.sh` 调用，环境变量（`MAX_STEPS`、`ISAAC_GPU`、`OUT_DIR` 等）已经封装好。实验性的 Kimi 直接调度 VLN runner 使用单独入口 `scripts/run/workflows/scripts/run_kimi_vln_workflow.sh`。
@@ -216,7 +260,7 @@ pip install -e .
 PYTHONPATH=src python3 scripts/run/run_task.py --help
 ```
 
-### 2. Mock 单段 skill 测试
+### 2. Mock 单段 policy 测试
 
 ```bash
 PYTHONPATH=src python3 scripts/run/run_task.py \
@@ -240,19 +284,19 @@ bash scripts/run/workflows/run_mock_i2o2i_brain.sh
 
 该脚本使用 `configs/tasks/workflows/mock_i2o2i_brain_floor_transition.yaml`，在二楼起点生成 `TaskPlan：FloorTransition -> ExitNav -> OutdoorRoute`，无需外部服务即可跑通。
 
-### 5. 真实 VLN skill 测试（需先启动外部 server）
+### 5. 真实 VLN policy 测试（需先启动外部 server）
 
-每个 VLN skill 的测试输出默认放到 `out/runs/<skill_name_lower>/`：
+每个 VLN policy 的测试输出默认放到 `out/runs/<policy_name_lower>/`：
 
 ```bash
 # 启动外部服务（OmniNav 请参考其官方启动命令，默认监听 127.0.0.1:8010）
 bash scripts/services/start_uninavid_server.sh
 bash scripts/services/start_socialnav_server.sh
 
-# I2O2I 原生单 skill
+# I2O2I 原生单 policy
 bash scripts/run/single_policy/run_uninavid_exitnav.sh      # -> out/runs/uninavid_exitnav
 
-# 真实 IsaacSim 单 skill
+# 真实 IsaacSim 单 policy
 bash scripts/run/single_policy/run_omninav_indoor_exit.sh   # -> out/runs/omninav_indoor_exit
 bash scripts/run/single_policy/run_uninavid_indoor_exit.sh  # -> out/runs/uninavid_indoor_exit
 bash scripts/run/single_policy/run_socialnav_route_following.sh  # -> out/runs/socialnav_route_following
@@ -280,7 +324,7 @@ agent:
     api_key_env: DEEPSEEK_API_KEY
 ```
 
-脚本会自动把 `UNINAVID_SERVER_URL` / `SOCIALNAV_SERVER_URL` 注入到 task config，确保 skill adapter 与 health check 使用同一 endpoint。
+脚本会自动把 `UNINAVID_SERVER_URL` / `SOCIALNAV_SERVER_URL` 注入到 task config，确保 policy adapter 与 health check 使用同一 endpoint。
 
 ### 7. UDP Xbox 手柄相机 viewer
 
@@ -322,6 +366,7 @@ bash scripts/run/workflows/scripts/run_kimi_vln_workflow.sh
 `scripts/tools/launch_isaac_udp_gamepad_camera.py` 启动时会同步创建该 raycast 2D LiDAR，并把扫描结果送入 frontier mapper；`+x/front` 为前向，`+y/left` 为左向。C++ frontier mapper 会按传入 odom 的 `z` 自动分层建图，固定每 `0.5m` 一层、`0.2m` 死区，进入新高度层时自动 reset。
 
 ### 10. 单元测试
+### 10. 单元测试
 
 ```bash
 python -m pytest -q
@@ -345,7 +390,7 @@ I2O2I 只通过 HTTP adapter 调用外部模型服务，不把模型代码硬拷
 
 每个运行目录至少包含：
 
-- 真实 VLN skill 测试：`out/runs/<skill_name_lower>/<timestamp>/`（如 `out/runs/omninav/`、`out/runs/uninavid/`、`out/runs/socialnav/`）
+- 真实 VLN policy 测试：`out/runs/<policy_name_lower>/<timestamp>/`（如 `out/runs/omninav/`、`out/runs/uninavid/`、`out/runs/socialnav/`）
 - I2O2I 长程 workflow：`out/runs/i2o2i/`
 - mock 测试：`out/runs/mock/`
 - 也可通过 `--out-dir` / `TAG` 显式指定
@@ -356,7 +401,7 @@ I2O2I 只通过 HTTP adapter 调用外部模型服务，不把模型代码硬拷
   - `task_plan_created`
   - `subtask_started` / `subtask_completed` / `subtask_blocked`
   - `replan_requested`
-  - 原有的 `agent_decision`、`workflow_event`、`transition_verdict`、`skill_request/response` 等
+  - 原有的 `agent_decision`、`workflow_event`、`transition_verdict`、`policy_request/response` 等
 - `summary.json` —— 指标，含 `task_plan_version` 与 `completed_subtasks`
 - `analysis_report.md` —— 可读报告
 - `video.mp4`（可选）—— 单视角回放

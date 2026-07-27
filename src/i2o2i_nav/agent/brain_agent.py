@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.planning_types import ExecutiveAction
 from i2o2i_nav.common.types import Observation, WorkflowPhase
-from i2o2i_nav.coordinator.memory import LongHorizonMemory
+from i2o2i_nav.tools.memory import LongHorizonMemory
 from i2o2i_nav.llm.base import BaseLLMClient
 from i2o2i_nav.llm.factory import create_llm_client
 
@@ -121,7 +121,7 @@ class BrainAgent:
             "3. When a workflow completion candidate appears, request verify_transition before switching.\n"
             "4. If progress warnings indicate stuck/collision/off-navmesh, request recover.\n"
             "5. Do not bypass the transition verifier; switching is only a recommendation.\n"
-            "6. SkillResponse.stop is a completion candidate, not a confirmed handoff.\n\n"
+            "6. PolicyResponse.stop is a completion candidate, not a confirmed handoff.\n\n"
             "Respond with a JSON object matching this schema:\n"
             "{\n"
             '  "action": "call_tool|create_plan|start_subtask|continue_workflow|verify|recover|replan|stop",\n'

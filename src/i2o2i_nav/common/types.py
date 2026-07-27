@@ -60,9 +60,22 @@ class ControlMode(str, Enum):
 
 @dataclass(frozen=True)
 class Pose:
-    x: float = 0.0
-    y: float = 0.0
-    yaw: float = 0.0  # radians, front = +x
+    """2D navigation projection of the I2O2I world frame.
+
+    The full I2O2I world convention follows the ROS / IsaacSim style:
+      x = front, y = left, z = up
+      roll around +x, pitch around +y, yaw around +z
+      yaw = 0 -> facing +x, yaw = +pi/2 -> facing +y
+
+    This class only carries the planar (x, y, yaw) subset used by the
+    navigation policy and simulator API.  z / roll / pitch are passed
+    separately through task configs, Observation.metadata, or future
+    Pose6D types.
+    """
+
+    x: float = 0.0  # world forward coordinate, meters
+    y: float = 0.0  # world left coordinate, meters
+    yaw: float = 0.0  # radians, yaw around up; front = +x
 
     def distance_to(self, other: Pose | Tuple[float, float]) -> float:
         if isinstance(other, tuple):
@@ -177,11 +190,11 @@ class LocationState:
         )
 
 
-# ── Skill Interface ──────────────────────────────────────────────────────────
+# ── Policy Interface ─────────────────────────────────────────────────────────
 
 @dataclass
-class SkillRequest:
-    """Unified request to a navigation skill."""
+class PolicyRequest:
+    """Unified request to a navigation policy."""
 
     instruction: str = ""
     observation: Optional[Observation] = None
@@ -195,8 +208,8 @@ class SkillRequest:
 
 
 @dataclass
-class SkillResponse:
-    """Unified response from a navigation skill."""
+class PolicyResponse:
+    """Unified response from a navigation policy."""
 
     action_commands: List[str] = field(default_factory=list)
     action_magnitudes: List[float] = field(default_factory=list)
@@ -228,6 +241,34 @@ class SkillResponse:
             "raw_output": self.raw_output,
             "metadata": self.metadata,
         }
+
+
+def _warn_deprecated_alias(old_name: str, new_name: str) -> None:
+    """Emit a deprecation warning for a renamed type alias."""
+    import warnings
+
+    warnings.warn(
+        f"{old_name} is deprecated and will be removed in a future release; "
+        f"use {new_name} instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
+@dataclass
+class SkillRequest(PolicyRequest):
+    """Deprecated alias for :class:`PolicyRequest`."""
+
+    def __post_init__(self) -> None:
+        _warn_deprecated_alias("SkillRequest", "PolicyRequest")
+
+
+@dataclass
+class SkillResponse(PolicyResponse):
+    """Deprecated alias for :class:`PolicyResponse`."""
+
+    def __post_init__(self) -> None:
+        _warn_deprecated_alias("SkillResponse", "PolicyResponse")
 
 
 # ── Task Specification ───────────────────────────────────────────────────────
@@ -299,8 +340,8 @@ class WorkflowResult:
 
     workflow_name: str = ""
     skill_name: str = ""
-    skill_request: Optional[SkillRequest] = None
-    skill_response: Optional[SkillResponse] = None
+    skill_request: Optional[PolicyRequest] = None
+    skill_response: Optional[PolicyResponse] = None
     control_command: Optional[ControlCommand] = None
     progress: float = 0.0
     completion_candidate: bool = False

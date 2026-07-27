@@ -22,9 +22,9 @@ src_root = project_root / "src"
 if str(src_root) not in sys.path:
     sys.path.insert(0, str(src_root))
 
-from i2o2i_nav.skills.adapters.socialnav import SocialNavSkill
-from i2o2i_nav.skills.adapters.uninavid import UniNaVidSkill
-from i2o2i_nav.common.types import Observation, Pose, SkillRequest
+from i2o2i_nav.policy.adapters.socialnav import SocialNavPolicy
+from i2o2i_nav.policy.adapters.uninavid import UniNaVidPolicy
+from i2o2i_nav.common.types import Observation, Pose, PolicyRequest
 
 
 def make_rgb_image(height: int = 480, width: int = 640) -> np.ndarray:
@@ -37,8 +37,8 @@ def make_rgb_image(height: int = 480, width: int = 640) -> np.ndarray:
 
 
 def test_socialnav(server_url: str = "http://127.0.0.1:8000") -> bool:
-    skill = SocialNavSkill({"server_url": server_url, "timeout_sec": 30.0, "step_scale": 1.0})
-    request = SkillRequest(
+    skill = SocialNavPolicy({"server_url": server_url, "timeout_sec": 30.0, "step_scale": 1.0})
+    request = PolicyRequest(
         instruction="Follow the outdoor route to the destination.",
         observation=Observation(rgb_front=make_rgb_image(), pose=Pose(-716.5, 480.0, 1.22), step=0),
         target_xy=(-608.483, 527.874),
@@ -57,8 +57,8 @@ def test_socialnav(server_url: str = "http://127.0.0.1:8000") -> bool:
 
 
 def test_uninavid(server_url: str = "http://127.0.0.1:8020") -> bool:
-    skill = UniNaVidSkill({"server_url": server_url, "timeout_sec": 30.0})
-    request = SkillRequest(
+    skill = UniNaVidPolicy({"server_url": server_url, "timeout_sec": 30.0})
+    request = PolicyRequest(
         instruction="Find the outdoor exit and go outside.",
         observation=Observation(rgb_front=make_rgb_image(), pose=Pose(-711.2, 473.5, 2.36), step=0),
         target_xy=(-717.004, 480.969),
