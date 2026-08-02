@@ -4,7 +4,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ISAAC_PYTHON="${ISAAC_PYTHON:-/home/ps/sources/isaacsim_5.1.0/python.sh}"
+ISAAC_PYTHON="${ISAAC_PYTHON:-/home/ps/sources/isaacsim_6.0.0/python.sh}"
+ISAAC_ROOT="$(cd "$(dirname "${ISAAC_PYTHON}")" && pwd)"
 
 SKILL="${1:-socialnav}"
 MAX_STEPS="${MAX_STEPS:-10}"
@@ -25,8 +26,17 @@ if ! curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; t
   exit 1
 fi
 
-ISAAC_REQUESTS="/home/ps/sources/isaacsim_5.1.0/extscache/omni.services.pip_archive-0.16.0+107.0.3.lx64.cp311/pip_prebundle"
-export PYTHONPATH="${ISAAC_REQUESTS}:${REPO_ROOT}/src:${PYTHONPATH:-}"
+if [[ -z "${ISAAC_REQUESTS:-}" ]]; then
+  shopt -s nullglob
+  ISAAC_REQUEST_CANDIDATES=("${ISAAC_ROOT}"/extscache/omni.services.pip_archive-*/pip_prebundle)
+  shopt -u nullglob
+  ISAAC_REQUESTS="${ISAAC_REQUEST_CANDIDATES[0]:-}"
+fi
+if [[ -n "${ISAAC_REQUESTS}" && -d "${ISAAC_REQUESTS}" ]]; then
+  export PYTHONPATH="${ISAAC_REQUESTS}:${REPO_ROOT}/src:${PYTHONPATH:-}"
+else
+  export PYTHONPATH="${REPO_ROOT}/src:${PYTHONPATH:-}"
+fi
 export PYTHONDONTWRITEBYTECODE=1
 
 OUT_DIR="${REPO_ROOT}/out/tests/${SKILL}_isaacsim_short"

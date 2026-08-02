@@ -2,7 +2,7 @@
 
 This module uses the native ``i2o2i_nav.sim.isaac.*`` implementation and
 wraps it to match :class:`BaseSimulator`. It must be executed under IsaacSim's
-own Python (``isaacsim_5.1.0/python.sh``).
+own Python (``isaacsim_6.0.0/python.sh``).
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 backend: isaac_sim
-usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/chagee_merge_with_mesh.usdc
+usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/chagee_cut0_with_collision.usdc
 headless: false
 physics_dt: 0.005
 rendering_dt: 0.02
@@ -35,8 +35,8 @@ udp_gamepad_camera:
     max_range_m: 10.0
   frontier:
     enabled: true
-    width: 1024
-    height: 1024
+    width: 400
+    height: 400
     meters_per_pixel: 0.1
     robot_radius_m: 0.20
     endpoint_inflation_radius_m: 0.20

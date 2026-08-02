@@ -48,8 +48,8 @@ class IsaacSimApp:
             }
         )
 
-        from omni.isaac.core import World
-        from omni.isaac.core.utils.stage import open_stage
+        from isaacsim.core.api import World
+        from isaacsim.core.utils.stage import open_stage
 
         open_stage(usd_path)
         self.world = World(

@@ -37,12 +37,20 @@ from i2o2i_nav.common.types import (  # noqa: E402
     WorkflowPhase,
 )
 from i2o2i_nav.control.local_controller import LocalController  # noqa: E402
+from i2o2i_nav.recording.evaluater import (  # noqa: E402
+    SocialZone,
+    TrajectoryPoint,
+    load_reference_tasks,
+    load_social_zones,
+    point_in_polygon,
+    record_trajectory,
+)
 from i2o2i_nav.recording.frame_recorder import FrameRecorder  # noqa: E402
 from i2o2i_nav.recording.video_recorder import VideoRecorder  # noqa: E402
 from i2o2i_nav.sim.isaac.lidar import load_lidar_config  # noqa: E402
 from i2o2i_nav.sim.factory import create_simulator  # noqa: E402
-from i2o2i_nav.skills import memory_writer  # noqa: E402
-from i2o2i_nav.skills.registry import create_skill  # noqa: E402
+from i2o2i_nav.policy import memory_writer  # noqa: E402
+from i2o2i_nav.policy.registry import create_policy  # noqa: E402
 from kimi_vln_client import KimiVlnDecisionClient  # noqa: E402
 
 GAMEPAD_SCRIPT = PROJECT_ROOT / "scripts" / "tools" / "launch_isaac_udp_gamepad_camera.py"
@@ -261,14 +269,17 @@ class KimiVlnWorkflow:
         self.socialnav_task.setdefault("skill", {})["server_url"] = args.socialnav_url.rstrip("/")
         self.omninav_slowfast_task.setdefault("skill", {})["server_url"] = args.omninav_slowfast_url.rstrip("/")
 
+        if self.args.start_name != "unknown" or self.args.goal_name != "unknown":
+            self._override_poses_from_refs()
+
         self.kimi_client = KimiVlnDecisionClient(self.kimi_config, self.prompt_config, self.skill_doc)
         if not self.kimi_client.is_available():
             raise RuntimeError("Kimi client is unavailable. Set KIMI_API_KEY and model config.")
 
         self.skills = {
-            "uninavid": create_skill("uninavid", self.uninavid_task["skill"]),
-            "socialnav": create_skill("socialnav", self.socialnav_task["skill"]),
-            "omninav_slowfast": create_skill("omninav_slowfast", self.omninav_slowfast_task["skill"]),
+            "uninavid": create_policy("uninavid", self.uninavid_task["skill"]),
+            "socialnav": create_policy("socialnav", self.socialnav_task["skill"]),
+            "omninav_slowfast": create_policy("omninav_slowfast", self.omninav_slowfast_task["skill"]),
         }
         self.controllers = {
             "uninavid": LocalController(self.uninavid_task.get("controller", {})),
@@ -294,6 +305,8 @@ class KimiVlnWorkflow:
         self.sim_config: Dict[str, Any] = {}
         self.controller_dt_sec = 0.1
         self.vln_execution_steps = 10
+        self.trajectory_points: list[TrajectoryPoint] = []
+        self.social_zones: list[SocialZone] = self._load_social_zones()
 
     def setup(self) -> Any:
         check_service("UniNaVid", self.args.uninavid_url)
@@ -330,6 +343,7 @@ class KimiVlnWorkflow:
         obs = self.sim.reset(episode_cfg)
         self.first_frame = obs.rgb_front.copy()
         self.frame_recorder.record(obs.rgb_front, obs.step, prefix="front")
+        self._record_pose(obs, 0.0)
         write_jsonl(self.trace_path, "episode_start", {"episode_cfg": episode_cfg})
         return obs
 
@@ -458,11 +472,23 @@ class KimiVlnWorkflow:
 
         finally:
             self.write_videos()
+            final_pose = obs.pose.to_dict()
+            final_pose["z"] = float(obs.metadata.get("z", self.uninavid_task.get("start_pose", {}).get("z", 0.0)))
+            final_pose["yaw_deg"] = float(math.degrees(obs.pose.yaw))
+
+            traj_path = self.out_dir / "trajectory.json"
+            record_trajectory(
+                self.trajectory_points,
+                traj_path,
+                episode_id=str(self.args.out_dir).split("/")[-1] if self.args.out_dir else "episode",
+                start_name=self.args.start_name,
+                goal_name=self.args.goal_name,
+                goal_pose=self._goal_pose(),
+                instruction=str(self.uninavid_task.get("instruction", "")),
+            )
+            print(f"[trajectory] wrote {traj_path}", flush=True)
             self.close()
 
-        final_pose = obs.pose.to_dict()
-        final_pose["z"] = float(obs.metadata.get("z", self.uninavid_task.get("start_pose", {}).get("z", 0.0)))
-        final_pose["yaw_deg"] = float(math.degrees(obs.pose.yaw))
         summary = {
             "success": success,
             "failure_type": failure_type,
@@ -477,6 +503,7 @@ class KimiVlnWorkflow:
             "vln_execution_steps_per_request": self.vln_execution_steps,
             "trace_path": str(self.trace_path),
             "report_path": str(self.report_path),
+            "trajectory_path": str(traj_path),
             "final_pose": final_pose,
         }
         self.summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -523,6 +550,10 @@ class KimiVlnWorkflow:
         assert self.first_frame is not None
         memory_text = read_memory(self.args.memory_type)
         pose = obs.pose
+        is_indoor = self._is_indoor(obs)
+        if is_indoor:
+            print(f"[kimi] indoor location detected at step={step}; hiding exact pose/distances", flush=True)
+
         context = {
             "step": step,
             "decision_trigger_reason": decision_reason,
@@ -530,12 +561,20 @@ class KimiVlnWorkflow:
             "decision_distance_threshold_m": decision_distance_threshold,
             "active_vln_running": self.active_vln is not None,
             "active_vln_name": self.active_vln or "none",
+            "location": "indoor" if is_indoor else "outdoor",
             "pose": {
                 "x": pose.x,
                 "y": pose.y,
                 "z": obs.metadata.get("z"),
                 "yaw": pose.yaw,
                 "yaw_deg": math.degrees(pose.yaw),
+            } if not is_indoor else {
+                "x": None,
+                "y": None,
+                "z": None,
+                "yaw": None,
+                "yaw_deg": None,
+                "note": "exact pose hidden while in indoor area",
             },
             "distances": {
                 "uninavid_exit_target_m": distance_xy(pose, resolve_target_xy(self.uninavid_task)),
@@ -544,6 +583,8 @@ class KimiVlnWorkflow:
                     pose,
                     resolve_target_xy(self.omninav_slowfast_task),
                 ),
+            } if not is_indoor else {
+                "note": "distances hidden while in indoor area",
             },
             "task": {
                 "uninavid_instruction": self.uninavid_task.get("instruction", ""),
@@ -629,6 +670,8 @@ class KimiVlnWorkflow:
             next_obs = self.sim.step(command)
             self.frame_recorder.record(next_obs.rgb_front, next_obs.step, prefix="front")
             self.vln_frames[skill_name].append(next_obs.rgb_front.copy())
+            elapsed_time = float(step + exec_index + 1) * self.controller_dt_sec
+            self._record_pose(next_obs, elapsed_time)
             print(
                 f"[vln:{skill_name}] execute {exec_index + 1}/{steps_to_execute} "
                 f"sim_step={next_obs.step} pose=({next_obs.pose.x:.3f},{next_obs.pose.y:.3f},{next_obs.pose.yaw:.3f})",
@@ -681,6 +724,75 @@ class KimiVlnWorkflow:
         raw = response.raw_output if isinstance(response.raw_output, dict) else {}
         slow = raw.get("slow") if isinstance(raw.get("slow"), dict) else {}
         return bool(raw.get("is_final_decision", False) or slow.get("is_final_decision", False))
+
+    def _override_poses_from_refs(self) -> None:
+        """Override start/goal poses using chagee_task_point_traj.json."""
+        refs_path = Path(self.args.refs)
+        if not refs_path.exists():
+            raise FileNotFoundError(f"Reference trajectory file not found: {refs_path}")
+        refs = load_reference_tasks(refs_path)
+        key = (self.args.start_name, self.args.goal_name)
+        if key not in refs:
+            raise KeyError(
+                f"No reference task for start_name={self.args.start_name}, "
+                f"goal_name={self.args.goal_name} in {refs_path}"
+            )
+        ref = refs[key]
+        start_pose = ref.start_pose
+        goal_pose = ref.goal_pose
+
+        self.uninavid_task.setdefault("start_pose", {})
+        self.uninavid_task["start_pose"]["x"] = start_pose[0]
+        self.uninavid_task["start_pose"]["y"] = start_pose[1]
+        self.uninavid_task["start_pose"]["z"] = start_pose[2]
+        if "yaw" not in self.uninavid_task["start_pose"]:
+            self.uninavid_task["start_pose"]["yaw"] = 0.0
+
+        self.socialnav_task["goal_xyz"] = [goal_pose[0], goal_pose[1], goal_pose[2]]
+        self.socialnav_task["target_xy"] = [goal_pose[0], goal_pose[1]]
+        self.omninav_slowfast_task["goal_xyz"] = [goal_pose[0], goal_pose[1], goal_pose[2]]
+
+        print(
+            f"[refs] overridden poses from {refs_path.name}: "
+            f"start={start_pose}, goal={goal_pose}",
+            flush=True,
+        )
+
+    def _load_social_zones(self) -> list[SocialZone]:
+        social_path = Path(self.args.social)
+        if not social_path.exists():
+            print(f"[social] warning: social zone file not found: {social_path}", flush=True)
+            return []
+        return load_social_zones(social_path)
+
+    def _is_indoor(self, obs: Any) -> bool:
+        """Return True if the agent is inside any zone marked as 'indoor'."""
+        x, y = float(obs.pose.x), float(obs.pose.y)
+        for zone in self.social_zones:
+            if zone.location == "indoor" and point_in_polygon(x, y, zone.polygon):
+                return True
+        return False
+
+    def _record_pose(self, obs: Any, timestamp: float) -> None:
+        z = float(obs.metadata.get("z", self.uninavid_task.get("start_pose", {}).get("z", 0.0)))
+        self.trajectory_points.append(
+            TrajectoryPoint(
+                x=float(obs.pose.x),
+                y=float(obs.pose.y),
+                z=z,
+                timestamp=float(timestamp),
+            )
+        )
+
+    def _goal_pose(self) -> tuple[float, float, float]:
+        goal = self.socialnav_task.get("goal_xyz") or self.uninavid_task.get("goal_xyz")
+        if goal is not None and len(goal) >= 3:
+            return (float(goal[0]), float(goal[1]), float(goal[2]))
+        start_z = self.uninavid_task.get("start_pose", {}).get("z", 0.0)
+        target_xy = resolve_target_xy(self.socialnav_task) or resolve_target_xy(self.uninavid_task)
+        if target_xy is not None:
+            return (target_xy[0], target_xy[1], float(start_z))
+        return (0.0, 0.0, float(start_z))
 
     def _build_omninav_slowfast_frontier_metadata(self, obs: Any) -> Dict[str, Any]:
         if self.frontier_runtime is None or self.frontier_helpers is None or self.lidar_config is None:
@@ -754,6 +866,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--uninavid-url", default="http://127.0.0.1:8020")
     parser.add_argument("--socialnav-url", default="http://127.0.0.1:8000")
     parser.add_argument("--omninav-slowfast-url", default="http://127.0.0.1:8021")
+    parser.add_argument("--start-name", default="unknown")
+    parser.add_argument("--goal-name", default="unknown")
+    parser.add_argument(
+        "--refs",
+        default=str(PROJECT_ROOT / "dataset" / "chagee" / "chagee_task_point_traj.json"),
+        help="Reference trajectory JSON used to resolve --start-name / --goal-name poses.",
+    )
+    parser.add_argument(
+        "--social",
+        default=str(PROJECT_ROOT / "dataset" / "chagee" / "chagee_social.json"),
+        help="Social zone JSON used to detect indoor/outdoor location.",
+    )
     return parser.parse_args()
 
 

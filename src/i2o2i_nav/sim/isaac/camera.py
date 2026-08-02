@@ -206,7 +206,7 @@ def create_d435i_camera(
 ):
     """Create a D435i-like RGB camera and optionally bind the viewport to it."""
 
-    from omni.isaac.sensor import Camera
+    from isaacsim.sensors.camera import Camera
     from pxr import UsdGeom
 
     h_aper, v_aper = (D435I_H_APERTURE, D435I_V_APERTURE)

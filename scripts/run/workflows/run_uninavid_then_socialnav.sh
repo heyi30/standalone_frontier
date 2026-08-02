@@ -18,7 +18,8 @@ MAX_EPISODES="${MAX_EPISODES:-1}"
 ISAAC_GPU="${ISAAC_GPU:-2}"
 UNINAVID_PORT="${UNINAVID_PORT:-8020}"
 SOCIALNAV_PORT="${SOCIALNAV_PORT:-8000}"
-ISAAC_PYTHON="${ISAAC_PYTHON:-/home/ps/sources/isaacsim_5.1.0/python.sh}"
+ISAAC_PYTHON="${ISAAC_PYTHON:-/home/ps/sources/isaacsim_6.0.0/python.sh}"
+ISAAC_ROOT="$(cd "$(dirname "${ISAAC_PYTHON}")" && pwd)"
 AUTO_START_SERVERS="${AUTO_START_SERVERS:-1}"
 UNINAVID_GPU="${UNINAVID_GPU:-0}"
 SOCIALNAV_GPU="${SOCIALNAV_GPU:-3}"
@@ -332,8 +333,17 @@ prepare_isaac_python_env() {
     conda deactivate
   fi
 
-  local isaac_requests="/home/ps/sources/isaacsim_5.1.0/extscache/omni.services.pip_archive-0.16.0+107.0.3.lx64.cp311/pip_prebundle"
-  export PYTHONPATH="${isaac_requests}:${REPO_ROOT}/src:${PYTHONPATH:-}"
+  if [[ -z "${ISAAC_REQUESTS:-}" ]]; then
+    shopt -s nullglob
+    local isaac_request_candidates=("${ISAAC_ROOT}"/extscache/omni.services.pip_archive-*/pip_prebundle)
+    shopt -u nullglob
+    ISAAC_REQUESTS="${isaac_request_candidates[0]:-}"
+  fi
+  if [[ -n "${ISAAC_REQUESTS}" && -d "${ISAAC_REQUESTS}" ]]; then
+    export PYTHONPATH="${ISAAC_REQUESTS}:${REPO_ROOT}/src:${PYTHONPATH:-}"
+  else
+    export PYTHONPATH="${REPO_ROOT}/src:${PYTHONPATH:-}"
+  fi
   export PYTHONDONTWRITEBYTECODE=1
 }
 

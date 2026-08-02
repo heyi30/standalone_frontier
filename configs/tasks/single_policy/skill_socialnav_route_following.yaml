@@ -3,7 +3,7 @@ instruction: "Follow the outdoor route to the destination while avoiding pedestr
 scene_id: nyby_k7
 sim:
   backend: isaac_sim
-  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/nyby_k7/nyby_k7_north.usdz
+  usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/chagee/chagee_cut0_with_collision.usdc
   headless: false
   physics_dt: 0.005
   rendering_dt: 0.02
@@ -15,8 +15,8 @@ sim:
     front_yaw_deg: 0.0
     pitch_deg: 0.0
     height_m: 1.5
-    width: 640
-    height: 480
+    width: 1280
+    height: 960
     hfov_deg: 90
     single_view: true
   domain_hint: outdoor
@@ -27,7 +27,7 @@ sim:
 start_pose:
   x: 18.97
   y: 4.55
-  z: 0.58
+  z: 2.58
   yaw: 0.0  # 70 degrees in radians
 
 # AMap route file. Used to generate route subgoals for SocialNav.

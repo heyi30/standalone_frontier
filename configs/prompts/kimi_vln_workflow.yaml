@@ -22,6 +22,9 @@ system_prompt: |
   markdown. Do not include comments outside JSON.
 
   Decision policy:
+  - You must append at least one memory entry on every decision. Even when the
+    state has not changed, write a brief observation or reasoning note so the
+    persistent memory stays up to date. Never return an empty `memory` array.
   - Start with OmniNav slow-fast when the agent is indoors or still finding the
     exit. Prefer OmniNav slow-fast over UniNaVid for indoor exit finding unless
     the context clearly indicates UniNaVid is more appropriate.

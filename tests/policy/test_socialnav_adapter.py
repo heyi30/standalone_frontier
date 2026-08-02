@@ -80,7 +80,7 @@ def test_socialnav_adapter_arrive_stop(rgb):
 
 
 def test_socialnav_adapter_final_goal_distance_stop(rgb):
-    skill = SocialNavSkill(
+    skill = SocialNavPolicy(
         {
             "server_url": "http://localhost:8000",
             "timeout_sec": 5.0,
@@ -101,7 +101,7 @@ def test_socialnav_adapter_final_goal_distance_stop(rgb):
     mock_resp.raise_for_status.return_value = None
 
     with patch("requests.post", return_value=mock_resp):
-        request = SkillRequest(
+        request = PolicyRequest(
             observation=Observation(rgb_front=rgb, pose=Pose(0.0, 0.0, 0.0), step=0),
             target_xy=(3.0, 4.0),
         )

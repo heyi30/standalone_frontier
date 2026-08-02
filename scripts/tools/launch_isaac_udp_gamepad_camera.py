@@ -268,13 +268,10 @@ def compute_camera_z_correction(
 def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -> Any:
     try:
         from isaacsim import SimulationApp
-    except ImportError:
-        try:
-            from omni.isaac.kit import SimulationApp  # type: ignore[no-redef]
-        except ImportError as exc:
-            raise SystemExit(
-                "Isaac Sim Python is required. Run this with Isaac Sim's python.sh or python environment."
-            ) from exc
+    except ImportError as exc:
+        raise SystemExit(
+            "Isaac Sim 6.0 Python is required. Run this with Isaac Sim's python.sh or python environment."
+        ) from exc
 
     launch_config = {
         "headless": headless,
@@ -287,12 +284,9 @@ def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -
 
 
 def _load_world_api() -> tuple[Any, Any]:
-    try:
-        from isaacsim.core.api import World
-        from isaacsim.core.utils.stage import open_stage
-    except ImportError:
-        from omni.isaac.core import World  # type: ignore[no-redef]
-        from omni.isaac.core.utils.stage import open_stage  # type: ignore[no-redef]
+    from isaacsim.core.api import World
+    from isaacsim.core.utils.stage import open_stage
+
     return World, open_stage
 
 
@@ -583,10 +577,7 @@ def create_camera(
     hfov_deg: float,
     headless: bool,
 ) -> Any:
-    try:
-        from isaacsim.sensors.camera import Camera
-    except ImportError:
-        from omni.isaac.sensor import Camera  # type: ignore[no-redef]
+    from isaacsim.sensors.camera import Camera
     from pxr import UsdGeom
     from i2o2i_nav.sim.isaac.camera import euler_to_quat_wxyz
 

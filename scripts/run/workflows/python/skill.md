@@ -89,6 +89,10 @@ Return one JSON object with these fields:
 
 Rules:
 
+- Every response must include at least one non-empty memory entry in the
+  `memory` array. If there is nothing new to report, write a brief note such as
+  "still executing <vln>", "no state change", or "progress continues". Do not
+  return an empty `memory` array.
 - Set `task_success` to `true` only when the end-to-end task is complete.
 - A VLN adapter's `stop=true` does not automatically complete the task. It
   triggers another Kimi decision so you can verify whether to stop, switch VLNs,

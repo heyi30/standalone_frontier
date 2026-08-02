@@ -128,11 +128,8 @@ def _camera_aperture_for_hfov(hfov_deg: float, width: int, height: int) -> tuple
 def _load_simulation_app(headless: bool, gpu_id: int, width: int, height: int) -> Any:
     try:
         from isaacsim import SimulationApp
-    except ImportError:
-        try:
-            from omni.isaac.kit import SimulationApp  # type: ignore[no-redef]
-        except ImportError as exc:
-            raise SystemExit("Isaac Sim Python is required. Run with IsaacSim's python.sh.") from exc
+    except ImportError as exc:
+        raise SystemExit("Isaac Sim 6.0 Python is required. Run with IsaacSim's python.sh.") from exc
 
     return SimulationApp(
         {
@@ -153,7 +150,7 @@ def _create_camera(
     hfov_deg: float,
     headless: bool,
 ) -> Any:
-    from omni.isaac.sensor import Camera
+    from isaacsim.sensors.camera import Camera
     from pxr import UsdGeom
 
     camera = Camera(
@@ -268,8 +265,8 @@ def main() -> int:
     try:
         sim_app = _load_simulation_app(args.headless, args.gpu, args.width, args.height)
 
-        from omni.isaac.core import World
-        from omni.isaac.core.utils.stage import open_stage
+        from isaacsim.core.api import World
+        from isaacsim.core.utils.stage import open_stage
 
         open_stage(str(usd_path))
         world = World(

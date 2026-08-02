@@ -15,8 +15,8 @@ image_quality: 85
 
 meters_per_pixel: 0.1
 map:
-  width: 1024
-  height: 1024
+  width: 400
+  height: 400
   origin_x: 0.0
   origin_y: 0.0
 

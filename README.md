@@ -425,7 +425,7 @@ python -m pytest -q
 - **UniNaVid server**: `/home/ps/workspace/lwy/two_vln/Uni-NaVid/server/server.py`
 - **SocialNav server**: `/home/ps/workspace/lwy/two_vln/SocialNav/social_server.py`
 - **OmniNav server**: 请参考对应官方启动命令（默认监听 `127.0.0.1:8010`）
-- **IsaacSim**: `/home/ps/sources/isaacsim_5.1.0/python.sh`
+- **IsaacSim**: `/home/ps/sources/isaacsim_6.0.0/python.sh`
 - **USD 场景资产**: 已迁移到本仓库 `assets/scenes/...`
 
 I2O2I 只通过 HTTP adapter 调用外部模型服务，不把模型代码硬拷贝进本仓库。

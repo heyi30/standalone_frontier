@@ -147,7 +147,7 @@ Every run produces at minimum in `--out-dir`:
 - **UniNaVid server**: `/home/ps/workspace/lwy/two_vln/Uni-NaVid/server/server.py` (HTTP on port 8020)
 - **SocialNav server**: `/home/ps/workspace/lwy/two_vln/SocialNav/social_server.py` (HTTP on port 8000)
 - **OmniNav server**: refer to its official launch command (Kimi VLN workflow uses OmniNav slow-fast on port 8021 by default)
-- **IsaacSim**: `/home/ps/sources/isaacsim_5.1.0/python.sh`
+- **IsaacSim**: `/home/ps/sources/isaacsim_6.0.0/python.sh`
 - **USD scenes**: migrated to `assets/scenes/` in this repository
 
 The I2O2I code only communicates with these via HTTP adapters (`src/i2o2i_nav/policy/adapters/`); no model code is vendored.
