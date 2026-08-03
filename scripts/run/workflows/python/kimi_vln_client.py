@@ -91,6 +91,33 @@ def build_kimi_messages(
     ]
 
 
+def _print_messages(messages: list[dict[str, Any]]) -> None:
+    """Print user-facing text parts of the messages, with image parts marked.
+
+    The system prompt (which includes the skill documentation and response rules)
+    is intentionally omitted from the log to keep the printed input concise.
+    """
+    print("[kimi] prompt text begin", flush=True)
+    for idx, msg in enumerate(messages):
+        role = msg.get("role", "unknown")
+        if role == "system":
+            continue
+        print(f"\n--- message {idx} | role={role} ---", flush=True)
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            for part_idx, part in enumerate(content):
+                part_type = part.get("type", "unknown")
+                if part_type == "text":
+                    print(part.get("text", ""), flush=True)
+                elif part_type == "image_url":
+                    print("<image_url>", flush=True)
+                else:
+                    print(f"<{part_type}>", flush=True)
+        else:
+            print(content, flush=True)
+    print("\n[kimi] prompt text end", flush=True)
+
+
 class DirectOpenAICompatibleChat:
     """Minimal OpenAI-compatible chat caller for Kimi-compatible endpoints."""
 
@@ -177,6 +204,7 @@ class KimiVlnDecisionClient:
 
     def decide(self, context: Dict[str, Any], first_frame: Any, current_frame: Any) -> KimiDecision:
         messages = self.build_messages(context, first_frame, current_frame)
+        _print_messages(messages)
         raw = self.chat_client.chat(
             messages,
             temperature=self._temperature(),

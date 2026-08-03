@@ -20563,13 +20563,13 @@
     "start_pose": [
       2.981,
       -4.976,
-      -0.0
+      0.14
     ],
     "goal_name": "vending_machine",
     "goal_pose": [
       -104.02,
       147.808,
-      -0.0
+      0.4
     ],
     "trajectory": [
       [

@@ -8,9 +8,11 @@ own Python (``isaacsim_6.0.0/python.sh``).
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 import numpy as np
+import yaml
 
 from i2o2i_nav.common.logging import get_logger
 from i2o2i_nav.common.types import ControlCommand, Observation, Pose
@@ -26,11 +28,39 @@ from i2o2i_nav.sim.isaac.env import (
 logger = get_logger("sim.isaac")
 
 
+def _load_isaac_3dgs_usd_path() -> str | None:
+    """Load the canonical scene USD path from ``configs/sim/isaac_3dgs.yaml``.
+
+    Returns ``None`` if the file or ``usd_path`` key is missing.
+    """
+    try:
+        project_root = Path(__file__).resolve().parents[4]
+        cfg_path = project_root / "configs" / "sim" / "isaac_3dgs.yaml"
+        if not cfg_path.is_file():
+            return None
+        with cfg_path.open("r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        usd_path = data.get("usd_path")
+        return str(usd_path) if usd_path else None
+    except Exception as exc:
+        logger.warning(f"Failed to load configs/sim/isaac_3dgs.yaml usd_path: {exc}")
+        return None
+
+
 class IsaacSimSimulator(BaseSimulator):
     """Wrap native IsaacSimEnv as an I2O2I BaseSimulator."""
 
     def __init__(self, config: Dict[str, Any]):
-        self.config = config
+        self.config = dict(config)
+        canonical_usd = _load_isaac_3dgs_usd_path()
+        if canonical_usd:
+            task_usd = self.config.get("usd_path")
+            if task_usd and task_usd != canonical_usd:
+                logger.info(
+                    f"Overriding task usd_path '{task_usd}' with canonical "
+                    f"configs/sim/isaac_3dgs.yaml usd_path '{canonical_usd}'"
+                )
+            self.config["usd_path"] = canonical_usd
         self._env: Optional[IsaacSimEnv] = None
         self._episode_cfg: Optional[Dict[str, Any]] = None
         self._step = 0

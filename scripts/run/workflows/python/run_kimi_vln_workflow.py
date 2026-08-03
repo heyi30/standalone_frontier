@@ -17,6 +17,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import numpy as np
+
 import requests
 import yaml
 
@@ -38,17 +40,23 @@ from i2o2i_nav.common.types import (  # noqa: E402
 )
 from i2o2i_nav.control.local_controller import LocalController  # noqa: E402
 from i2o2i_nav.recording.evaluater import (  # noqa: E402
-    SocialZone,
     TrajectoryPoint,
     load_reference_tasks,
-    load_social_zones,
-    point_in_polygon,
     record_trajectory,
 )
 from i2o2i_nav.recording.frame_recorder import FrameRecorder  # noqa: E402
 from i2o2i_nav.recording.video_recorder import VideoRecorder  # noqa: E402
 from i2o2i_nav.sim.isaac.lidar import load_lidar_config  # noqa: E402
 from i2o2i_nav.sim.factory import create_simulator  # noqa: E402
+from i2o2i_nav.tools.debug import (  # noqa: E402
+    CameraParams,
+    GridMapParams,
+    TrajectoryVideoOverlay,
+)
+from i2o2i_nav.tools.generate_amap_like_route import (  # noqa: E402
+    generate_or_load_socialnav_route,
+)
+from i2o2i_nav.tools.location_state import SocialZoneLocationStateEstimator  # noqa: E402
 from i2o2i_nav.policy import memory_writer  # noqa: E402
 from i2o2i_nav.policy.registry import create_policy  # noqa: E402
 from kimi_vln_client import KimiVlnDecisionClient  # noqa: E402
@@ -62,6 +70,85 @@ def load_yaml(path: Path) -> Dict[str, Any]:
         return yaml.safe_load(f) or {}
 
 
+def resolve_path(value: str | Path) -> Path:
+    """Resolve a path relative to the project root if it is not absolute."""
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    return PROJECT_ROOT / path
+
+
+def load_isaac_3dgs_config(path: str | Path | None = None) -> Dict[str, Any]:
+    """Load the canonical Isaac Sim scene config."""
+    if path is None:
+        path = PROJECT_ROOT / "configs" / "sim" / "isaac_3dgs.yaml"
+    return load_yaml(resolve_path(path))
+
+
+def scene_id_from_usd_path(usd_path: str | Path) -> str:
+    """Derive a short scene id from the USD filename.
+
+    Strips common suffixes like ``_cut0_with_collision`` and extensions so
+    ``chagee_cut0_with_collision.usdc`` becomes ``chagee``.
+    """
+    name = Path(usd_path).stem
+    for suffix in ("_cut0_with_collision", "_with_collision", "_cut0"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+    return name or "scene"
+
+
+def resolve_start_goal_from_refs(
+    start_name: str,
+    goal_name: str,
+    refs_path: Path,
+    refs: Optional[Dict[Tuple[str, str], Any]] = None,
+) -> tuple[Dict[str, float], list[float]]:
+    """Resolve named start/goal to a start pose and goal xyz.
+
+    Returns ``(start_pose_dict, goal_xyz_list)`` using the reference task
+    trajectory JSON. The start pose uses the reference ``start_pose`` and
+    ``goal_pose`` directly. If only the reverse direction exists, the two
+    poses are swapped so the route still goes from ``start_name`` to
+    ``goal_name``.
+    """
+    if refs is None:
+        refs = load_reference_tasks(refs_path)
+    key = (start_name, goal_name)
+    reverse_key = (goal_name, start_name)
+
+    if key in refs:
+        ref = refs[key]
+        swapped = False
+    elif reverse_key in refs:
+        ref = refs[reverse_key]
+        swapped = True
+    else:
+        raise KeyError(
+            f"No reference task for ({start_name}, {goal_name}) or reversed in {refs_path}"
+        )
+
+    if swapped:
+        start_xyz = ref.goal_pose
+        goal_xyz_tuple = ref.start_pose
+        print(
+            f"[refs] resolved reversed task ({goal_name}, {start_name}) -> ({start_name}, {goal_name})",
+            flush=True,
+        )
+    else:
+        start_xyz = ref.start_pose
+        goal_xyz_tuple = ref.goal_pose
+
+    start_pose = {
+        "x": float(start_xyz[0]),
+        "y": float(start_xyz[1]),
+        "z": float(start_xyz[2]),
+        "yaw": 0.0,
+    }
+    goal_xyz = [float(goal_xyz_tuple[0]), float(goal_xyz_tuple[1]), float(goal_xyz_tuple[2])]
+    return start_pose, goal_xyz
+
+
 def write_jsonl(path: Path, event_type: str, data: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     event = {"time": time.time(), "event_type": event_type, "data": data}
@@ -69,10 +156,10 @@ def write_jsonl(path: Path, event_type: str, data: Dict[str, Any]) -> None:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
 
 
-def check_service(name: str, server_url: str) -> None:
+def check_service(name: str, server_url: str, timeout: float = 5.0) -> None:
     url = f"{server_url.rstrip('/')}/health"
     try:
-        resp = requests.get(url, timeout=5.0)
+        resp = requests.get(url, timeout=timeout)
         resp.raise_for_status()
         print(f"[health] {name}: {resp.status_code} {resp.text[:300]}", flush=True)
     except Exception as exc:
@@ -221,13 +308,21 @@ def frontier_metadata(result: Any | None, sim_config: Dict[str, Any]) -> Dict[st
     return metadata
 
 
-def merge_sim_config_for_omninav_slowfast(base: Dict[str, Any], slowfast: Dict[str, Any]) -> Dict[str, Any]:
+def merge_sim_config_for_omninav_slowfast(
+    base: Dict[str, Any],
+    slowfast: Dict[str, Any],
+    overrides: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     cfg = dict(base)
     slow_sim = slowfast.get("sim", {})
-    cfg["enable_lidar"] = True
+    overrides = overrides or {}
+    if overrides.get("enable_lidar") is not None:
+        cfg["enable_lidar"] = bool(overrides["enable_lidar"])
     cfg.setdefault("camera", {})
     cfg["camera"].update(slow_sim.get("camera", {}))
-    cfg["camera"]["single_view"] = False
+    camera_overrides = overrides.get("camera", {})
+    if camera_overrides.get("single_view") is not None:
+        cfg["camera"]["single_view"] = bool(camera_overrides["single_view"])
     if "udp_gamepad_camera" in slow_sim:
         cfg["udp_gamepad_camera"] = slow_sim["udp_gamepad_camera"]
     return cfg
@@ -249,28 +344,141 @@ def vln_execution_steps_from_sim_config(sim_config: Dict[str, Any]) -> int:
 class KimiVlnWorkflow:
     def __init__(self, args: argparse.Namespace):
         self.args = args
+        self.workflow_config = load_yaml(resolve_path(args.config))
+        self.isaac_3dgs_config = load_isaac_3dgs_config(
+            self.workflow_config.get("isaac_3dgs_config")
+        )
+
         self.out_dir = Path(args.out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.trace_path = self.out_dir / "trace.jsonl"
         self.report_path = self.out_dir / "analysis_report.md"
         self.summary_path = self.out_dir / "summary.json"
 
-        self.uninavid_task = load_yaml(Path(args.uninavid_task))
-        self.socialnav_task = load_yaml(Path(args.socialnav_task))
-        self.omninav_slowfast_task = load_yaml(Path(args.omninav_slowfast_task))
-        self.prompt_config = load_yaml(Path(args.prompt_config))
-        self.kimi_config = load_yaml(Path(args.kimi_config))
-        self.skill_doc = Path(args.skill_doc).read_text(encoding="utf-8")
+        self.memory_type = self.workflow_config.get("memory_type", "kimi_vln_workflow")
+        self.max_steps = int(self.workflow_config.get("max_steps", 11000))
+        self.kimi_decision_distance_m = float(
+            self.workflow_config.get("kimi_decision_distance_m", 3.0)
+        )
+        self.socialnav_kimi_distance_factor = float(
+            self.workflow_config.get("socialnav_kimi_distance_factor", SOCIALNAV_KIMI_DISTANCE_FACTOR)
+        )
+        self.max_vln_steps_without_kimi = int(
+            self.workflow_config.get("max_vln_steps_without_kimi", 50)
+        )
+
+        self.service_health_timeout = float(
+            self.workflow_config.get("service_health", {}).get("timeout_seconds", 5.0)
+        )
+        overlay_cfg = self.workflow_config.get("overlay", {})
+        self.overlay_enabled = bool(overlay_cfg.get("enabled", True))
+        # Overlay needs saved frames.
+        self.frame_recorder_save_images = bool(
+            self.workflow_config.get("frame_recorder", {}).get("save_images", True)
+        ) or self.overlay_enabled
+        self.video_recorder_fps = int(
+            self.workflow_config.get("video_recorder", {}).get("fps", 10)
+        )
+        self.omninav_slowfast_merge_config = dict(
+            self.workflow_config.get("omninav_slowfast", {}).get("merge_config", {})
+        )
+
+        memory_writer.set_unified_memory_type(self.memory_type)
+
+        # Resolve named start/goal to coordinates.
+        start_name = args.start_name or self.workflow_config.get("start_name", "unknown")
+        goal_name = args.goal_name or self.workflow_config.get("goal_name", "unknown")
+        refs_path = resolve_path(
+            self.isaac_3dgs_config.get(
+                "task_point_traj_json_path",
+                PROJECT_ROOT / "dataset" / "chagee" / "chagee_task_point_traj.json",
+            )
+        )
+        self.refs = load_reference_tasks(refs_path)
+        start_pose, goal_xyz = resolve_start_goal_from_refs(
+            start_name, goal_name, refs_path, refs=self.refs
+        )
+        self.start_name = start_name
+        self.goal_name = goal_name
+        self.start_pose = start_pose
+        self.goal_xyz = goal_xyz
+
+        # Initialize trajectory overlay renderer with the reference route.
+        ref_key = (start_name, goal_name)
+        if ref_key not in self.refs:
+            ref_key = (goal_name, start_name)
+        ref_task = self.refs.get(ref_key)
+        overlay_cfg = self.workflow_config.get("overlay", {})
+        camera_cfg = self.isaac_3dgs_config.get("camera", {})
+        frontier_cfg = self.isaac_3dgs_config.get("udp_gamepad_camera", {}).get("frontier", {})
+        # Camera optical center height: positive overlay.camera_height_m overrides
+        # obs.metadata["z"]; zero/negative uses the pose z (ghost camera mode).
+        # Default to camera_cfg.height_m so the overlay matches the configured
+        # camera height even if obs.metadata["z"] is not yet stabilized.
+        camera_height_m = float(overlay_cfg.get("camera_height_m", camera_cfg.get("height_m", 0.0)))
+        self.overlay = TrajectoryVideoOverlay(
+            camera=CameraParams(
+                width=int(camera_cfg.get("width", 640)),
+                height=int(camera_cfg.get("height", 480)),
+                hfov_deg=float(camera_cfg.get("hfov_deg", 90.0)),
+                pitch_deg=float(camera_cfg.get("pitch_deg", 0.0)),
+                height_m=camera_height_m,
+            ),
+            grid_map_params=GridMapParams(
+                width=int(frontier_cfg.get("width", 400)),
+                height=int(frontier_cfg.get("height", 400)),
+                meters_per_pixel=float(frontier_cfg.get("meters_per_pixel", 0.1)),
+                origin_x=float(frontier_cfg.get("origin_x", 0.0)),
+                origin_y=float(frontier_cfg.get("origin_y", 0.0)),
+            ),
+            grid_panel_size=int(overlay_cfg.get("grid_panel_size", 400)),
+            fp_enabled=bool(overlay_cfg.get("first_person", True)),
+            grid_enabled=bool(overlay_cfg.get("grid_map", True)),
+            grid_egocentric=bool(overlay_cfg.get("grid_egocentric", True)),
+        )
+        if self.overlay_enabled and ref_task is not None:
+            self.overlay.set_global_route(
+                [(p.x, p.y, p.z) for p in ref_task.trajectory]
+            )
+
+        # Derive scene id from the USD path and generate/cache the SocialNav route.
+        self.scene_id = scene_id_from_usd_path(
+            self.isaac_3dgs_config.get("usd_path", "scene")
+        )
+        route_cache_dir = resolve_path(
+            self.workflow_config.get("socialnav_route_cache_dir", "out/routes")
+        )
+        self.socialnav_route_path = self._ensure_socialnav_route(
+            refs_path=refs_path,
+            route_cache_dir=route_cache_dir,
+        )
+
+        # Load skill task YAMLs and override their sim/start/goal config with the
+        # canonical isaac_3dgs.yaml and resolved poses.
+        task_paths = self.workflow_config.get("tasks", {})
+        self.uninavid_task = self._load_task(task_paths, "uninavid", start_pose, goal_xyz)
+        self.socialnav_task = self._load_task(task_paths, "socialnav", start_pose, goal_xyz)
+        self.omninav_slowfast_task = self._load_task(task_paths, "omninav_slowfast", start_pose, goal_xyz)
+
+        # Load Kimi agent/prompt/skill-doc.
+        self.prompt_config = load_yaml(resolve_path(self.workflow_config.get("prompt_config")))
+        self.kimi_config = load_yaml(resolve_path(self.workflow_config.get("kimi_config")))
+        self.skill_doc = resolve_path(self.workflow_config.get("skill_doc")).read_text(encoding="utf-8")
 
         if args.gpu is not None:
             self.uninavid_task.setdefault("sim", {})["gpu_id"] = int(args.gpu)
             self.omninav_slowfast_task.setdefault("sim", {})["gpu_id"] = int(args.gpu)
-        self.uninavid_task.setdefault("skill", {})["server_url"] = args.uninavid_url.rstrip("/")
-        self.socialnav_task.setdefault("skill", {})["server_url"] = args.socialnav_url.rstrip("/")
-        self.omninav_slowfast_task.setdefault("skill", {})["server_url"] = args.omninav_slowfast_url.rstrip("/")
 
-        if self.args.start_name != "unknown" or self.args.goal_name != "unknown":
-            self._override_poses_from_refs()
+        services = self.workflow_config.get("services", {})
+        self.uninavid_task.setdefault("skill", {})["server_url"] = (
+            args.uninavid_url or services.get("uninavid_url", "http://127.0.0.1:8020")
+        ).rstrip("/")
+        self.socialnav_task.setdefault("skill", {})["server_url"] = (
+            args.socialnav_url or services.get("socialnav_url", "http://127.0.0.1:8000")
+        ).rstrip("/")
+        self.omninav_slowfast_task.setdefault("skill", {})["server_url"] = (
+            args.omninav_slowfast_url or services.get("omninav_slowfast_url", "http://127.0.0.1:8021")
+        ).rstrip("/")
 
         self.kimi_client = KimiVlnDecisionClient(self.kimi_config, self.prompt_config, self.skill_doc)
         if not self.kimi_client.is_available():
@@ -296,27 +504,97 @@ class KimiVlnWorkflow:
         self.frontier_helpers: Any | None = None
         self.frontier_runtime: Any | None = None
         self.lidar_config: Any | None = None
-        self.frame_recorder = FrameRecorder(self.out_dir, save_images=True)
+        self._latest_grid_map: Optional[np.ndarray] = None
+        self.frame_recorder = FrameRecorder(self.out_dir, save_images=self.frame_recorder_save_images)
         self.first_frame = None
         self.vln_frames: dict[str, list[Any]] = {"uninavid": [], "socialnav": [], "omninav_slowfast": []}
         self.active_vln: Optional[str] = None
         self.last_decision: Dict[str, Any] = {}
         self.last_kimi_pose: Optional[Pose] = None
+        self.vln_steps_since_kimi: int = 0
         self.sim_config: Dict[str, Any] = {}
         self.controller_dt_sec = 0.1
         self.vln_execution_steps = 10
         self.trajectory_points: list[TrajectoryPoint] = []
-        self.social_zones: list[SocialZone] = self._load_social_zones()
+        self.zone_estimator = SocialZoneLocationStateEstimator(
+            {
+                "social_json_path": resolve_path(
+                    self.isaac_3dgs_config.get(
+                        "social_json_path",
+                        PROJECT_ROOT / "dataset" / "chagee" / "chagee_social.json",
+                    )
+                )
+            }
+        )
+
+    def _ensure_socialnav_route(
+        self,
+        refs_path: Path,
+        route_cache_dir: Path,
+    ) -> Path:
+        """Generate or reuse the AMap-like route for SocialNav from the reference trajectory."""
+        explicit_route = self.workflow_config.get("socialnav_route_path")
+        if explicit_route:
+            path = resolve_path(explicit_route)
+            print(f"[route] using explicit socialnav_route_path: {path}", flush=True)
+            return path
+
+        route_path = generate_or_load_socialnav_route(
+            refs_path=refs_path,
+            start_name=self.start_name,
+            goal_name=self.goal_name,
+            scene_id=self.scene_id,
+            output_dir=route_cache_dir / self.scene_id,
+        )
+        return route_path
+
+    def _load_task(
+        self,
+        task_paths: Dict[str, Any],
+        skill_name: str,
+        start_pose: Dict[str, float],
+        goal_xyz: list[float],
+    ) -> Dict[str, Any]:
+        """Load a single-policy task YAML and overlay sim/start/goal config."""
+        default_path = PROJECT_ROOT / "configs" / "tasks" / "single_policy"
+        path_map = {
+            "uninavid": default_path / "skill_uninavid_exitnav.yaml",
+            "socialnav": default_path / "skill_socialnav_route_following.yaml",
+            "omninav_slowfast": default_path / "skill_omninav_slowfast_indoor_exit.yaml",
+        }
+        path = resolve_path(task_paths.get(skill_name, path_map[skill_name]))
+        task = load_yaml(path)
+
+        # Canonical sim config always comes from isaac_3dgs.yaml.
+        task["sim"] = dict(self.isaac_3dgs_config)
+
+        # Override start/goal with named references.
+        task["start_pose"] = start_pose
+        task["goal_xyz"] = goal_xyz
+        task["target_xy"] = [goal_xyz[0], goal_xyz[1]]
+        if "success_distance_m" in task:
+            task["goal_threshold"] = task["success_distance_m"]
+
+        # Resolve SocialNav route file from the generated/cached route.
+        if skill_name == "socialnav":
+            task["amap_route_path"] = str(self.socialnav_route_path)
+            task.setdefault("skill", {})["amap_route_path"] = str(self.socialnav_route_path)
+            print(
+                f"[task] socialnav route: {task['amap_route_path']}",
+                flush=True,
+            )
+
+        return task
 
     def setup(self) -> Any:
-        check_service("UniNaVid", self.args.uninavid_url)
-        check_service("SocialNav", self.args.socialnav_url)
-        check_service("OmniNav slow-fast", self.args.omninav_slowfast_url)
+        check_service("UniNaVid", self.uninavid_task["skill"]["server_url"], self.service_health_timeout)
+        check_service("SocialNav", self.socialnav_task["skill"]["server_url"], self.service_health_timeout)
+        check_service("OmniNav slow-fast", self.omninav_slowfast_task["skill"]["server_url"], self.service_health_timeout)
 
-        ok, err = memory_writer.create_memory_file(self.args.memory_type)
+        ok, err = memory_writer.create_memory_file(self.memory_type)
         if not ok:
             raise RuntimeError(err or "failed to create memory file")
-        print(f"[memory] file: {memory_path(self.args.memory_type)}", flush=True)
+        print(f"[memory] file: {memory_path(self.memory_type)}", flush=True)
 
         for skill in self.skills.values():
             skill.reset()
@@ -324,6 +602,7 @@ class KimiVlnWorkflow:
         sim_cfg = merge_sim_config_for_omninav_slowfast(
             self.uninavid_task.get("sim", {}),
             self.omninav_slowfast_task,
+            self.omninav_slowfast_merge_config,
         )
         self.sim_config = sim_cfg
         self.controller_dt_sec = controller_dt_from_sim_config(sim_cfg)
@@ -344,6 +623,14 @@ class KimiVlnWorkflow:
         self.first_frame = obs.rgb_front.copy()
         self.frame_recorder.record(obs.rgb_front, obs.step, prefix="front")
         self._record_pose(obs, 0.0)
+        if self.overlay_enabled:
+            self.overlay.add_step(
+                obs.step,
+                obs.pose,
+                [],
+                active_skill=self.active_vln,
+                z=obs.metadata.get("z"),
+            )
         write_jsonl(self.trace_path, "episode_start", {"episode_cfg": episode_cfg})
         return obs
 
@@ -353,7 +640,11 @@ class KimiVlnWorkflow:
             return
         self.frontier_helpers = load_gamepad_helpers()
         self.frontier_runtime = self.frontier_helpers.create_frontier_runtime(frontier_cfg)
-        self.lidar_config = load_lidar_config()
+        self.lidar_config = load_lidar_config(
+            config_path=resolve_path(
+                self.workflow_config.get("lidar_config", "configs/sim/lidar.yaml")
+            )
+        )
         if self.frontier_runtime is None:
             raise RuntimeError("omninav_slowfast frontier config is enabled but runtime was not created")
 
@@ -367,11 +658,12 @@ class KimiVlnWorkflow:
         force_decision_reason = "initial_decision"
 
         try:
-            while step < int(self.args.max_steps):
+            while step < self.max_steps:
                 should_call_kimi, decision_reason, distance_since_kimi, decision_threshold = self._should_call_kimi(
                     obs,
                     force_decision=force_decision,
                     force_decision_reason=force_decision_reason,
+                    vln_steps_without_kimi=self.vln_steps_since_kimi,
                 )
                 if should_call_kimi:
                     print(
@@ -387,8 +679,9 @@ class KimiVlnWorkflow:
                         decision_distance_threshold=decision_threshold,
                     )
                     self.last_kimi_pose = Pose(obs.pose.x, obs.pose.y, obs.pose.yaw)
+                    self.vln_steps_since_kimi = 0
                     self.last_decision = decision
-                    write_decision_memory(decision, self.args.memory_type)
+                    write_decision_memory(decision, self.memory_type)
                     write_jsonl(
                         self.trace_path,
                         "kimi_decision",
@@ -445,13 +738,14 @@ class KimiVlnWorkflow:
                     stop_reason = "No active VLN after Kimi decision"
                     break
 
-                remaining_steps = int(self.args.max_steps) - step
+                remaining_steps = self.max_steps - step
                 obs, response, command, vln_requested_stop, executed_steps = self.run_one_vln_step(
                     obs,
                     self.active_vln,
                     step,
                     remaining_steps=remaining_steps,
                 )
+                self.vln_steps_since_kimi += 1
                 step += executed_steps
 
                 if response.service_error:
@@ -468,7 +762,7 @@ class KimiVlnWorkflow:
 
             else:
                 failure_type = "timeout"
-                stop_reason = f"Reached max_steps={self.args.max_steps}"
+                stop_reason = f"Reached max_steps={self.max_steps}"
 
         finally:
             self.write_videos()
@@ -481,8 +775,8 @@ class KimiVlnWorkflow:
                 self.trajectory_points,
                 traj_path,
                 episode_id=str(self.args.out_dir).split("/")[-1] if self.args.out_dir else "episode",
-                start_name=self.args.start_name,
-                goal_name=self.args.goal_name,
+                start_name=self.start_name,
+                goal_name=self.goal_name,
                 goal_pose=self._goal_pose(),
                 instruction=str(self.uninavid_task.get("instruction", "")),
             )
@@ -496,8 +790,8 @@ class KimiVlnWorkflow:
             "num_steps": step,
             "active_vln": self.active_vln,
             "last_decision": self.last_decision,
-            "memory_path": str(memory_path(self.args.memory_type)),
-            "kimi_decision_distance_m": float(self.args.kimi_decision_distance_m),
+            "memory_path": str(memory_path(self.memory_type)),
+            "kimi_decision_distance_m": self.kimi_decision_distance_m,
             "socialnav_kimi_decision_distance_m": self._kimi_distance_threshold_for_skill("socialnav"),
             "controller_dt_sec": self.controller_dt_sec,
             "vln_execution_steps_per_request": self.vln_execution_steps,
@@ -517,14 +811,22 @@ class KimiVlnWorkflow:
         *,
         force_decision: bool,
         force_decision_reason: str,
+        vln_steps_without_kimi: int,
     ) -> tuple[bool, str, Optional[float], Optional[float]]:
+        threshold = self._current_kimi_distance_threshold()
         if force_decision:
-            return True, force_decision_reason or "forced", None, self._current_kimi_distance_threshold()
+            return True, force_decision_reason or "forced", None, threshold
         if self.last_kimi_pose is None:
-            return True, "no_previous_kimi_pose", None, self._current_kimi_distance_threshold()
+            return True, "no_previous_kimi_pose", None, threshold
 
         distance = obs.pose.distance_to((self.last_kimi_pose.x, self.last_kimi_pose.y))
-        threshold = self._current_kimi_distance_threshold()
+        if vln_steps_without_kimi >= self.max_vln_steps_without_kimi:
+            return (
+                True,
+                f"stuck_vln_{vln_steps_without_kimi}_steps_without_kimi",
+                distance,
+                threshold,
+            )
         if distance > threshold:
             return True, f"moved_more_than_{threshold:.2f}m", distance, threshold
         return False, "distance_below_threshold", distance, threshold
@@ -533,9 +835,9 @@ class KimiVlnWorkflow:
         return self._kimi_distance_threshold_for_skill(self.active_vln)
 
     def _kimi_distance_threshold_for_skill(self, skill_name: Optional[str]) -> float:
-        threshold = float(self.args.kimi_decision_distance_m)
+        threshold = self.kimi_decision_distance_m
         if skill_name == "socialnav":
-            threshold *= SOCIALNAV_KIMI_DISTANCE_FACTOR
+            threshold *= self.socialnav_kimi_distance_factor
         return threshold
 
     def call_kimi(
@@ -548,7 +850,7 @@ class KimiVlnWorkflow:
         decision_distance_threshold: Optional[float],
     ) -> Dict[str, Any]:
         assert self.first_frame is not None
-        memory_text = read_memory(self.args.memory_type)
+        memory_text = read_memory(self.memory_type)
         pose = obs.pose
         is_indoor = self._is_indoor(obs)
         if is_indoor:
@@ -617,12 +919,16 @@ class KimiVlnWorkflow:
         pose = obs.pose
         target_xy = resolve_target_xy(task)
         request_obs = obs.copy()
+        is_indoor = self._is_indoor(obs)
         request_metadata: Dict[str, Any] = {
             "step": step,
             "active_vln": skill_name,
             "goal_xyz": task.get("goal_xyz"),
             "target_xy": target_xy,
+            "indoor": is_indoor,
         }
+        if is_indoor:
+            request_metadata["pose_redacted"] = True
         if skill_name == "omninav_slowfast":
             frontier_block = self._build_omninav_slowfast_frontier_metadata(obs)
             request_obs.metadata["frontier"] = frontier_block
@@ -636,7 +942,7 @@ class KimiVlnWorkflow:
             target_xy=target_xy,
             target_building=str(task.get("target_building", "")),
             target_poi=str(task.get("target_poi", "")),
-            memory_summary=read_memory(self.args.memory_type),
+            memory_summary=read_memory(self.memory_type),
             metadata=request_metadata,
         )
         self.vln_frames[skill_name].append(obs.rgb_front.copy())
@@ -670,6 +976,15 @@ class KimiVlnWorkflow:
             next_obs = self.sim.step(command)
             self.frame_recorder.record(next_obs.rgb_front, next_obs.step, prefix="front")
             self.vln_frames[skill_name].append(next_obs.rgb_front.copy())
+            if self.overlay_enabled:
+                self.overlay.add_step(
+                    next_obs.step,
+                    next_obs.pose,
+                    response.waypoint_plan,
+                    active_skill=skill_name,
+                    z=next_obs.metadata.get("z"),
+                    grid_map=self._latest_grid_map,
+                )
             elapsed_time = float(step + exec_index + 1) * self.controller_dt_sec
             self._record_pose(next_obs, elapsed_time)
             print(
@@ -725,53 +1040,9 @@ class KimiVlnWorkflow:
         slow = raw.get("slow") if isinstance(raw.get("slow"), dict) else {}
         return bool(raw.get("is_final_decision", False) or slow.get("is_final_decision", False))
 
-    def _override_poses_from_refs(self) -> None:
-        """Override start/goal poses using chagee_task_point_traj.json."""
-        refs_path = Path(self.args.refs)
-        if not refs_path.exists():
-            raise FileNotFoundError(f"Reference trajectory file not found: {refs_path}")
-        refs = load_reference_tasks(refs_path)
-        key = (self.args.start_name, self.args.goal_name)
-        if key not in refs:
-            raise KeyError(
-                f"No reference task for start_name={self.args.start_name}, "
-                f"goal_name={self.args.goal_name} in {refs_path}"
-            )
-        ref = refs[key]
-        start_pose = ref.start_pose
-        goal_pose = ref.goal_pose
-
-        self.uninavid_task.setdefault("start_pose", {})
-        self.uninavid_task["start_pose"]["x"] = start_pose[0]
-        self.uninavid_task["start_pose"]["y"] = start_pose[1]
-        self.uninavid_task["start_pose"]["z"] = start_pose[2]
-        if "yaw" not in self.uninavid_task["start_pose"]:
-            self.uninavid_task["start_pose"]["yaw"] = 0.0
-
-        self.socialnav_task["goal_xyz"] = [goal_pose[0], goal_pose[1], goal_pose[2]]
-        self.socialnav_task["target_xy"] = [goal_pose[0], goal_pose[1]]
-        self.omninav_slowfast_task["goal_xyz"] = [goal_pose[0], goal_pose[1], goal_pose[2]]
-
-        print(
-            f"[refs] overridden poses from {refs_path.name}: "
-            f"start={start_pose}, goal={goal_pose}",
-            flush=True,
-        )
-
-    def _load_social_zones(self) -> list[SocialZone]:
-        social_path = Path(self.args.social)
-        if not social_path.exists():
-            print(f"[social] warning: social zone file not found: {social_path}", flush=True)
-            return []
-        return load_social_zones(social_path)
-
     def _is_indoor(self, obs: Any) -> bool:
         """Return True if the agent is inside any zone marked as 'indoor'."""
-        x, y = float(obs.pose.x), float(obs.pose.y)
-        for zone in self.social_zones:
-            if zone.location == "indoor" and point_in_polygon(x, y, zone.polygon):
-                return True
-        return False
+        return self.zone_estimator.is_indoor(float(obs.pose.x), float(obs.pose.y))
 
     def _record_pose(self, obs: Any, timestamp: float) -> None:
         z = float(obs.metadata.get("z", self.uninavid_task.get("start_pose", {}).get("z", 0.0)))
@@ -806,13 +1077,23 @@ class KimiVlnWorkflow:
             frontier_pose_from_observation(obs),
             self.lidar_config,
         )
+        if result is not None and hasattr(result, "grid_map"):
+            self._latest_grid_map = np.asarray(result.grid_map, dtype=np.uint8)
         return frontier_metadata(result, self.omninav_slowfast_task.get("sim", {}))
 
     def write_videos(self) -> None:
         for name, frames in self.vln_frames.items():
             out = self.out_dir / name
-            path = VideoRecorder(out, fps=10).write_video(frames, "front_video.mp4")
+            path = VideoRecorder(out, fps=self.video_recorder_fps).write_video(frames, "front_video.mp4")
             print(f"[video] {name}: {path}", flush=True)
+
+        if self.overlay_enabled:
+            overlay_path = self.out_dir / "episode_overlay.mp4"
+            self.overlay.render_video(
+                self.frame_recorder.out_dir,
+                overlay_path,
+                fps=self.video_recorder_fps,
+            )
 
     def write_report(self, summary: Dict[str, Any]) -> None:
         lines = [
@@ -843,41 +1124,18 @@ class KimiVlnWorkflow:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run Kimi-controlled UniNaVid/SocialNav workflow")
+    parser.add_argument(
+        "--config",
+        default=str(PROJECT_ROOT / "configs" / "tasks" / "workflows" / "i2i2i_full.yaml"),
+        help="Path to the Kimi VLN workflow YAML (configs/tasks/workflows/i2i2i_full.yaml).",
+    )
     parser.add_argument("--out-dir", default=str(PROJECT_ROOT / "out/runs/kimi_vln_workflow/latest"))
-    parser.add_argument("--max-steps", type=int, default=11000)
-    parser.add_argument("--kimi-decision-distance-m", type=float, default=3.0)
     parser.add_argument("--gpu", type=int, default=None)
-    parser.add_argument("--memory-type", default="kimi_vln_workflow")
-    parser.add_argument("--kimi-config", default=str(PROJECT_ROOT / "configs/agent/kimi.yaml"))
-    parser.add_argument("--prompt-config", default=str(PROJECT_ROOT / "configs/prompts/kimi_vln_workflow.yaml"))
-    parser.add_argument("--skill-doc", default=str(PROJECT_ROOT / "scripts/run/workflows/python/skill.md"))
-    parser.add_argument(
-        "--uninavid-task",
-        default=str(PROJECT_ROOT / "configs/tasks/single_policy/skill_uninavid_exitnav.yaml"),
-    )
-    parser.add_argument(
-        "--socialnav-task",
-        default=str(PROJECT_ROOT / "configs/tasks/single_policy/skill_socialnav_route_following.yaml"),
-    )
-    parser.add_argument(
-        "--omninav-slowfast-task",
-        default=str(PROJECT_ROOT / "configs/tasks/single_policy/skill_omninav_slowfast_indoor_exit.yaml"),
-    )
-    parser.add_argument("--uninavid-url", default="http://127.0.0.1:8020")
-    parser.add_argument("--socialnav-url", default="http://127.0.0.1:8000")
-    parser.add_argument("--omninav-slowfast-url", default="http://127.0.0.1:8021")
-    parser.add_argument("--start-name", default="unknown")
-    parser.add_argument("--goal-name", default="unknown")
-    parser.add_argument(
-        "--refs",
-        default=str(PROJECT_ROOT / "dataset" / "chagee" / "chagee_task_point_traj.json"),
-        help="Reference trajectory JSON used to resolve --start-name / --goal-name poses.",
-    )
-    parser.add_argument(
-        "--social",
-        default=str(PROJECT_ROOT / "dataset" / "chagee" / "chagee_social.json"),
-        help="Social zone JSON used to detect indoor/outdoor location.",
-    )
+    parser.add_argument("--start-name", default=None, help="Override start_name from workflow config.")
+    parser.add_argument("--goal-name", default=None, help="Override goal_name from workflow config.")
+    parser.add_argument("--uninavid-url", default=None, help="Override UniNaVid service URL.")
+    parser.add_argument("--socialnav-url", default=None, help="Override SocialNav service URL.")
+    parser.add_argument("--omninav-slowfast-url", default=None, help="Override OmniNav slow-fast service URL.")
     return parser.parse_args()
 
 

@@ -8,12 +8,15 @@ from .base import LocationStateEstimatorProtocol
 from .hybrid import HybridLocationStateEstimator
 from .llm import LLMLocationStateEstimator
 from .rule import RuleLocationStateEstimator
+from .zone import SocialZoneLocationStateEstimator
 
 
 _BACKENDS = {
     "rule": RuleLocationStateEstimator,
     "llm": LLMLocationStateEstimator,
     "hybrid": HybridLocationStateEstimator,
+    "zone": SocialZoneLocationStateEstimator,
+    "social_zone": SocialZoneLocationStateEstimator,
 }
 
 

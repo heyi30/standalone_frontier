@@ -1,0 +1,93 @@
+name: i2i2i_full
+episode_id: i2i2i_full
+
+# Scene/sim configuration source. All sim-related settings (usd_path, camera,
+# frontier, social/trajectory JSON paths) are read from this file.
+isaac_3dgs_config: configs/sim/isaac_3dgs.yaml
+
+# LiDAR configuration used by the frontier mapper.
+lidar_config: configs/sim/lidar.yaml
+
+# Episode start/goal are specified by name and resolved against
+# task_point_traj_json_path in configs/sim/isaac_3dgs.yaml.
+start_name: vending_machine
+goal_name: chagee_door
+
+# SocialNav route generation. The route is automatically generated from the
+# reference trajectory JSON (task_point_traj_json_path in isaac_3dgs.yaml) by
+# matching start_name/goal_name, reversing the trajectory if only the opposite
+# direction exists, and converting it to AMap-like route JSON.
+# Cache directory for generated route files; file name is
+# "{scene_id}_{start_name}_{goal_name}.json".
+socialnav_route_cache_dir: out/routes
+# Optional explicit route file. If set, it skips automatic generation.
+# socialnav_route_path:
+
+# Runtime limits
+max_steps: 11000
+kimi_decision_distance_m: 3.0
+
+# Multiplier applied to kimi_decision_distance_m while SocialNav is active.
+socialnav_kimi_distance_factor: 3.0
+
+# If the same VLN skill has been consecutively called this many times without
+# a Kimi decision, force a Kimi call to avoid getting stuck.
+max_vln_steps_without_kimi: 50
+
+# VLN skill service health-check timeout (seconds).
+service_health:
+  timeout_seconds: 5.0
+
+# Frame/video recording behavior.
+frame_recorder:
+  save_images: true
+video_recorder:
+  fps: 10
+
+# Offline trajectory overlay video. Requires frame_recorder.save_images=true.
+# Produces episode_overlay.mp4: front-view RGB with projected trajectories
+# plus a 400x400 grid-map panel on the right showing occupancy grid, reference
+# route, robot trajectory, VLN waypoints, and robot pose.
+overlay:
+  enabled: true
+  first_person: true
+  grid_map: true
+  grid_panel_size: 400
+  grid_egocentric: true
+  # Absolute camera optical-center height used for first-person projection.
+  # Defaults to camera.height_m from isaac_3dgs.yaml. Set to 0 to use
+  # obs.metadata["z"] instead. Increase if the projected trajectory floats
+  # above the ground; decrease if it is drawn below the ground.
+  camera_height_m: 1.5
+
+# OmniNav slow-fast requires LiDAR and multi-view cameras. These flags are
+# forced onto the sim config whenever omninav_slowfast is selected.
+omninav_slowfast:
+  merge_config:
+    enable_lidar: true
+    camera:
+      single_view: false
+
+memory_type: kimi_vln_workflow
+
+# VLN skill HTTP service endpoints. Ports match the defaults started by
+# the project service scripts.
+services:
+  uninavid_url: http://127.0.0.1:8020
+  socialnav_url: http://127.0.0.1:8000
+  omninav_slowfast_url: http://127.0.0.1:8021
+
+# Kimi agent and prompt configuration.
+kimi_config: configs/agent/kimi.yaml
+prompt_config: configs/prompts/kimi_vln_workflow.yaml
+
+# Skill documentation appended to the system prompt.
+skill_doc: scripts/run/workflows/python/skill.md
+
+# Single-policy task YAMLs used by the Kimi-directed workflow.
+# Sim-related settings in these files are overridden by
+# configs/sim/isaac_3dgs.yaml; only skill instructions/controllers remain.
+tasks:
+  uninavid: configs/tasks/single_policy/skill_uninavid_exitnav.yaml
+  socialnav: configs/tasks/single_policy/skill_socialnav_route_following.yaml
+  omninav_slowfast: configs/tasks/single_policy/skill_omninav_slowfast_indoor_exit.yaml

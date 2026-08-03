@@ -104,6 +104,7 @@ class ReferenceTask:
     start_pose: Tuple[float, float, float]
     goal_pose: Tuple[float, float, float]
     ref_length: float
+    trajectory: Tuple[TrajectoryPoint, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -200,7 +201,10 @@ def load_reference_tasks(path: Union[str, Path]) -> Dict[Tuple[str, str], Refere
         path: Path to the reference trajectories JSON file.
 
     Returns:
-        Mapping ``(start_name, goal_name) -> ReferenceTask``.
+        Mapping ``(start_name, goal_name) -> ReferenceTask``. For every loaded
+        entry the reverse key ``(goal_name, start_name)`` is also inserted with
+        the trajectory reversed, so episodes run in the opposite direction can
+        still be evaluated.
     """
     with open(path, "r", encoding="utf-8") as f:
         raw = json.load(f)
@@ -219,7 +223,7 @@ def load_reference_tasks(path: Union[str, Path]) -> Dict[Tuple[str, str], Refere
             float(item["goal_pose"][1]),
             float(item["goal_pose"][2]),
         )
-        ref_points = [
+        ref_points = tuple(
             TrajectoryPoint(
                 x=float(p[0]),
                 y=float(p[1]),
@@ -227,14 +231,30 @@ def load_reference_tasks(path: Union[str, Path]) -> Dict[Tuple[str, str], Refere
                 timestamp=0.0,
             )
             for p in item["trajectory"]
-        ]
+        )
         refs[(start_name, goal_name)] = ReferenceTask(
             start_name=start_name,
             goal_name=goal_name,
             start_pose=start_pose,
             goal_pose=goal_pose,
             ref_length=path_length(ref_points),
+            trajectory=ref_points,
         )
+
+    # Insert reversed entries so reverse-direction episodes can be evaluated.
+    for (start_name, goal_name), ref in list(refs.items()):
+        reverse_key = (goal_name, start_name)
+        if reverse_key not in refs:
+            reversed_points = tuple(reversed(ref.trajectory))
+            refs[reverse_key] = ReferenceTask(
+                start_name=goal_name,
+                goal_name=start_name,
+                start_pose=ref.goal_pose,
+                goal_pose=ref.start_pose,
+                ref_length=path_length(reversed_points),
+                trajectory=reversed_points,
+            )
+
     return refs
 
 

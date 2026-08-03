@@ -203,6 +203,7 @@ def create_d435i_camera(
     prim_path: str = "/World/D435i_Camera",
     hfov_deg: float | None = None,
     bind_viewport: bool = True,
+    enable_depth: bool = True,
 ):
     """Create a D435i-like RGB camera and optionally bind the viewport to it."""
 
@@ -230,6 +231,9 @@ def create_d435i_camera(
 
     camera.initialize()
 
+    if enable_depth:
+        enable_camera_depth(camera)
+
     if not headless and bind_viewport:
         try:
             from omni.kit.viewport.utility import get_active_viewport
@@ -256,6 +260,7 @@ def create_mounted_d435i_camera(
     frequency: int = 20,
     camera_axes: str = "world",
     headless: bool = False,
+    enable_depth: bool = True,
 ):
     """Create a D435i-like camera below an existing robot body prim."""
 
@@ -287,3 +292,77 @@ def create_mounted_d435i_camera(
         except Exception as exc:
             print(f"[Warn] Could not set viewport camera: {exc}")
     return camera
+
+
+def enable_camera_depth(camera: Any) -> bool:
+    """Attach a distance-to-image-plane annotator for metric depth capture.
+
+    The annotator is stored on the camera object so :func:`read_camera_depth`
+    can retrieve it later. Returns ``True`` on success.
+    """
+    if camera is None:
+        return False
+    if getattr(camera, "_depth_annotator", None) is not None:
+        return True
+
+    try:
+        import omni.replicator.core as rep
+
+        prim_path = str(getattr(camera, "prim_path", None) or camera.prim.GetPath())
+        resolution = (D435I_WIDTH, D435I_HEIGHT)
+        if hasattr(camera, "get_resolution"):
+            resolution = tuple(camera.get_resolution())
+
+        render_product = rep.create.render_product(prim_path, resolution=resolution)
+        depth_annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+        depth_annotator.attach(render_product)
+
+        camera._depth_annotator = depth_annotator
+        camera._depth_render_product = render_product
+        return True
+    except Exception as exc:
+        print(f"[Warn] Could not enable depth capture: {exc}")
+        return False
+
+
+def read_camera_depth(camera: Any) -> np.ndarray | None:
+    """Read single-channel float32 metric depth from an Isaac Sim camera.
+
+    Returns ``None`` if depth is not enabled, not yet available, or the camera
+    does not expose a depth accessor.
+    """
+    if camera is None:
+        return None
+
+    annotator = getattr(camera, "_depth_annotator", None)
+    if annotator is not None:
+        try:
+            data = annotator.get_data()
+            if data is None:
+                return None
+            depth = np.asarray(data, dtype=np.float32).squeeze()
+            if depth.ndim == 3 and depth.shape[-1] == 1:
+                depth = depth[..., 0]
+            if depth.ndim != 2:
+                return None
+            return depth
+        except Exception as exc:
+            print(f"[Warn] Could not read annotator depth: {exc}")
+            return None
+
+    get_depth = getattr(camera, "get_depth", None)
+    if get_depth is None:
+        return None
+    try:
+        depth = get_depth()
+        if depth is None or depth.size == 0:
+            return None
+        depth = np.asarray(depth, dtype=np.float32).squeeze()
+        if depth.ndim == 3 and depth.shape[-1] == 1:
+            depth = depth[..., 0]
+        if depth.ndim != 2:
+            return None
+        return depth
+    except Exception as exc:
+        print(f"[Warn] Could not read camera depth: {exc}")
+        return None

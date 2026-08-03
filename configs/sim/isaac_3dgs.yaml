@@ -1,5 +1,7 @@
 backend: isaac_sim
-usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/chagee_cut0_with_collision.usdc
+usd_path: /home/ps/workspace/szj/VLN/I2O2I/assets/scenes/chagee/chagee_cut0_with_collision.usdc
+social_json_path: /home/ps/workspace/lwy/I2O2I/dataset/chagee/chagee_social.json
+task_point_traj_json_path: /home/ps/workspace/lwy/I2O2I/dataset/chagee/chagee_task_point_traj.json
 headless: false
 physics_dt: 0.005
 rendering_dt: 0.02

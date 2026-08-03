@@ -38,7 +38,7 @@ Use SocialNav for outdoor route following. It receives:
 It returns ego-frame waypoints. The runner converts these into world-frame
 waypoints and simulator control.
 Its adapter marks `stop=true` when `arrive_pred > stop_threshold`. The current
-SocialNav task uses `stop_threshold=3.0` unless overridden in its task YAML.
+SocialNav task uses `stop_threshold=5.0` unless overridden in its task YAML.
 
 Choose `socialnav` when the current view appears outdoor and the task should
 follow the route toward the final destination.
@@ -89,6 +89,9 @@ Return one JSON object with these fields:
 
 Rules:
 
+- The task start z coordinate comes from the pose identified by `start_name`
+  (for the current task, `vending_machine`). Apply that z only to the first
+  trajectory point; do not overwrite the z coordinates of later points.
 - Every response must include at least one non-empty memory entry in the
   `memory` array. If there is nothing new to report, write a brief note such as
   "still executing <vln>", "no state change", or "progress continues". Do not

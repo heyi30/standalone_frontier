@@ -234,6 +234,8 @@ class IsaacSimEnv:
 
         pose, pose_metadata = self._read_pose()
         lidar_metadata = self._read_lidar_summary()
+        depth_front = self._read_depth(self._camera)
+        depth_metadata = self._depth_metadata(depth_front)
         return Observation(
             rgb_front=rgb_front,
             pose=pose,
@@ -243,6 +245,8 @@ class IsaacSimEnv:
                 "simulator_kind": "isaac_sim",
                 "rgb_views": rgb_views,
                 "lidar": lidar_metadata,
+                "depth_front": depth_front,
+                "depth": depth_metadata,
                 **pose_metadata,
             },
         )
@@ -343,6 +347,9 @@ class IsaacSimEnv:
 
         self._env.reset()
         self._camera.initialize()
+        from i2o2i_nav.sim.isaac.camera import enable_camera_depth
+
+        enable_camera_depth(self._camera)
         self._env.play()
         self._robot.initialize(self._env.world, self._env.app)
         self._env.add_physics_callback("i2o2i_robot_policy", self._robot.on_physics_step)
@@ -490,6 +497,25 @@ class IsaacSimEnv:
         rgb = rgba[..., :3]
         # IsaacSim RGBA is RGB; ensure contiguous return in RGB.
         return np.ascontiguousarray(rgb)
+
+    def _read_depth(self, camera) -> np.ndarray | None:
+        from i2o2i_nav.sim.isaac.camera import read_camera_depth
+
+        return read_camera_depth(camera)
+
+    @staticmethod
+    def _depth_metadata(depth: np.ndarray | None) -> Dict[str, Any] | None:
+        if depth is None or depth.size == 0:
+            return None
+        finite = depth[np.isfinite(depth)]
+        if finite.size == 0:
+            return {"shape": list(depth.shape), "min": None, "max": None, "mean": None}
+        return {
+            "shape": list(depth.shape),
+            "min": float(finite.min()),
+            "max": float(finite.max()),
+            "mean": float(finite.mean()),
+        }
 
     def _read_pose(self) -> tuple[Pose, Dict[str, Any]]:
         if self.config.robot.enabled:
